@@ -327,6 +327,7 @@
     <string name="support_diagnostic_interrupted">Sending was interrupted. Retry to check delivery and receive your support number; duplicate reports are avoided.</string>
     <string name="support_diagnostic_incomplete">Some logs or settings were unavailable on this device. The available information was sent.</string>
     <string name="error_live_playback_failed">Playback could not continue. Please try again.</string>
+    <string name="error_restart_device">The picture cannot be shown on this device right now. Please restart the device: unplug it from power for 10 seconds, then try again.</string>
     <string name="playback_too_heavy_for_device">This channel is too heavy for this device. Choose the SD version if your provider offers one.</string>
     <!-- Parental PIN lockout + diagnostics (2026-09 audit) -->
     <string name="diag_loss_percent">%1$d%%</string>

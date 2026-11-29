@@ -39,6 +39,7 @@ import com.iptv.player.data.model.DecoderMode
 import com.iptv.player.data.model.PlayerMode
 import com.iptv.player.data.model.StreamFormat
 import com.iptv.player.playback.android.DisplayModeSwitcher
+import com.iptv.player.playback.android.PlaybackProcessRecovery
 import com.iptv.player.playback.android.PlaybackQoeRuntime
 import com.iptv.player.playback.core.AudioFailureEvidence
 import com.iptv.player.playback.core.FailureSignal
@@ -152,6 +153,12 @@ class PlayerController(
          * the UI can tell the user the stream is too heavy for the box.
          */
         fun onStreamTooHeavyForDevice(width: Int, height: Int, codec: String?) {}
+        /**
+         * Both hardware engines stayed without a picture on different channels
+         * although the process was restarted minutes ago: only restarting the
+         * device is left. Terminal like [onFatalError], with its own message.
+         */
+        fun onDeviceRestartRequired() = onFatalError()
         /** Emitted only after all retries + fallback are exhausted. */
         fun onFatalError()
         fun onRetrying(attempt: Int)
@@ -284,6 +291,10 @@ class PlayerController(
     // Which check declared the video invalid, carried on the reconnect/fatal/
     // fallback/terminal rows until the channel changes or plays stably.
     private var lastVideoVerdict: VideoVerdict? = null
+    // Size/codec last seen on this channel (LiveVideoRoute.knownStream).
+    private var lastStreamInfo: StreamInfo? = null
+    // Hardware stages that never showed a picture on this channel start.
+    private val hardwareStagesWithoutPicture = mutableSetOf<Stage>()
     // How the current stage proved its video output (STABLE rows).
     private var videoProof = VideoProof.UNSPECIFIED
     private val devicePlaybackProfile
@@ -416,23 +427,45 @@ class PlayerController(
     }
 
     /** A fatal outcome owns cleanup too; no queued callback can reopen this session. */
-    private fun failPlayback(httpStatus: Int? = null, hlsRejected: Boolean = false) {
+    private fun failPlayback(
+        httpStatus: Int? = null,
+        hlsRejected: Boolean = false,
+        // Both hardware engines without a picture on channel after channel.
+        hardwareVideoLost: Boolean = false,
+    ) {
         traceAttempt(PlaybackAttemptTrace.Phase.TERMINAL)
         lastAttemptFailed = true
-        val recycleProcess = synchronized(consecutiveFailurePolicy) {
+        val recycleProcess = hardwareVideoLost || synchronized(consecutiveFailurePolicy) {
             consecutiveFailurePolicy.recordTerminalFailure(httpStatus, hlsRejected)
         }
         release()
+        if (
+            hardwareVideoLost &&
+            ConsecutiveFailureRecoveryPolicy.deviceRestartRequired(
+                System.currentTimeMillis(),
+                PlaybackProcessRecovery.lastRecoveryAtMs(context),
+            )
+        ) {
+            PlaybackLog.log(
+                context,
+                "Controller",
+                "hardware picture still lost after a process restart -> ask for a device restart",
+            )
+            recordStability("hardware_video_lost", "fatal", "device_restart stage=$stage")
+            callback.onDeviceRestartRequired()
+            return
+        }
         if (recycleProcess) {
             PlaybackLog.log(
                 context,
                 "Controller",
-                "repeated terminal playback failures -> request controlled process recycle",
+                (if (hardwareVideoLost) "hardware picture lost on consecutive channels" else "repeated terminal playback failures") +
+                    " -> request controlled process recycle",
             )
             recordStability(
-                "consecutive_failure_recycle",
+                if (hardwareVideoLost) "hardware_video_lost" else "consecutive_failure_recycle",
                 "fatal",
-                "stage=$stage",
+                if (hardwareVideoLost) "process_restart stage=$stage" else "stage=$stage",
             )
             ProviderConnectionSafety.block(ProviderConnectionSafety.Uncertainty.LOCAL_NATIVE_STOP)
             val failedAttempt = attemptEpoch
@@ -565,6 +598,8 @@ class PlayerController(
         tunnelingRetryUsed = false
         streamTooHeavyReported = false
         lastVideoVerdict = null
+        lastStreamInfo = null
+        hardwareStagesWithoutPicture.clear()
         learnedSuggestion = null
         currentFingerprint = null
         fingerprintSwitchUsed = false
@@ -1402,7 +1437,9 @@ class PlayerController(
         if (suspended || !playbackConfirmed || playbackBuffering) return
         PlaybackLog.log(context, "Controller", "sustained playback progress -> recovered")
         synchronized(consecutiveFailurePolicy) {
-            consecutiveFailurePolicy.onStablePlayback()
+            consecutiveFailurePolicy.onStablePlayback(
+                hardware = isHardwareStage(stage) && videoOutputConfirmed,
+            )
         }
         resetDeadline()
         traceAttempt(PlaybackAttemptTrace.Phase.STABLE)
@@ -1585,6 +1622,31 @@ class PlayerController(
         // Decoder-class evidence: what the next stable stage will have rescued,
         // and a learned stage that fails is dropped at once (TTL & demotion).
         if (isLearnableFailure(effectiveReason)) noteLearnableFailure(effectiveReason)
+
+        // ExoPlayer and libVLC hardware both without a first picture on this
+        // start. On channel after channel that is the device, not the
+        // stream: restart the process instead of walking on to software.
+        if (
+            isLive &&
+            effectiveReason == Reason.VIDEO &&
+            !videoOutputConfirmed &&
+            isHardwareStage(stage) &&
+            hardwareStagesWithoutPicture.add(stage) &&
+            hardwareStagesWithoutPicture.size == 2
+        ) {
+            val repeated = synchronized(consecutiveFailurePolicy) {
+                consecutiveFailurePolicy.recordHardwareVideoLoss(currentRouteKey)
+            }
+            PlaybackLog.log(
+                context,
+                "Controller",
+                "no picture on either hardware engine (repeated=$repeated)",
+            )
+            if (repeated) {
+                failPlayback(hardwareVideoLost = true)
+                return
+            }
+        }
 
         // A single pre-playback network/source error is commonly a transient CDN
         // or socket reset, not decoder evidence. Retry the preferred stage once
@@ -1922,7 +1984,8 @@ class PlayerController(
 
     /** The stage to advance to, or null when no more paths are available. */
     private fun nextStage(current: Stage, reason: Reason): Stage? {
-        val streamInfo = engine?.getStreamInfo()
+        val streamInfo = LiveVideoRoute.knownStream(engine?.getStreamInfo(), lastStreamInfo)
+        lastStreamInfo = streamInfo
         val width = streamInfo?.width ?: 0
         val height = streamInfo?.height ?: 0
         val codec = streamInfo?.codec

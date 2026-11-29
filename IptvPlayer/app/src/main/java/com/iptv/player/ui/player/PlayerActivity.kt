@@ -966,6 +966,12 @@ class PlayerActivity : BaseActivity(), PlayerController.Callback,
         finishQoeSession(PlaybackEndReason.FATAL_FAILURE)
     }
 
+    override fun onDeviceRestartRequired() {
+        onFatalError()
+        if (castOwnsPlayback || castLoadPending) return
+        binding.errorMessage.setText(R.string.error_restart_device)
+    }
+
     // ---- Platform playback ownership + anonymous QoE -------------------
 
     /**

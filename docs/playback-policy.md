@@ -353,3 +353,26 @@ failures never feed the model; remote `startEngine` overrides win; explicit
 engine choices are never overridden. Stability events: `learned_route`,
 `learned_route_dropped`, `fingerprint_route`, `device_default`,
 `stutter_fallback`.
+
+## Hardware picture lost (field report of 29 Nov 2026)
+
+One Fire TV stick showed no picture on ExoPlayer or libVLC hardware on any
+channel after a long libVLC session, and limped on in software until it was
+unplugged. Two changes, both in `PlayerController`:
+
+- The ladder keeps the size and codec a channel last showed
+  (`LiveVideoRoute.knownStream`). libVLC reports none while a native call is
+  pending, and 0x0 used to let an HD stream through to the withheld software
+  rung.
+- A live start on which both hardware engines fail with VIDEO before a first
+  picture is counted per channel (`ConsecutiveFailureRecoveryPolicy
+  .recordHardwareVideoLoss`). Three different channels in a row with no stable
+  hardware picture in between restart the process (the existing controlled
+  recycle, which is the only way to free a native player abandoned after a
+  release timeout). When that happens again within 10 minutes of a process
+  restart, the viewer is told to restart the device
+  (`Callback.onDeviceRestartRequired`, string `error_restart_device`) and no
+  software rung is tried. Stability event `hardware_video_lost`, detail
+  `process_restart` or `device_restart`.
+
+Films are not covered: a film start does not feed this count.

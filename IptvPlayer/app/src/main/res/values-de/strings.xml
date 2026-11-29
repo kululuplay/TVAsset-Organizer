@@ -404,6 +404,7 @@
     <string name="support_diagnostic_interrupted">Das Senden wurde unterbrochen. Erneut versuchen, um den Empfang zu prüfen und die Support-Nummer zu erhalten; doppelte Meldungen werden vermieden.</string>
     <string name="support_diagnostic_incomplete">Einige Protokolle oder Einstellungen waren auf diesem Gerät nicht verfügbar. Die verfügbaren Informationen wurden gesendet.</string>
     <string name="error_live_playback_failed">Die Wiedergabe konnte nicht fortgesetzt werden. Bitte erneut versuchen.</string>
+    <string name="error_restart_device">Das Bild kann auf diesem Gerät gerade nicht angezeigt werden. Bitte starten Sie das Gerät neu: 10 Sekunden vom Strom trennen und erneut versuchen.</string>
     <string name="playback_too_heavy_for_device">Dieser Sender ist zu anspruchsvoll für dieses Gerät. Wählen Sie die SD-Version, falls Ihr Anbieter eine anbietet.</string>
     <!-- Added by the 2026-09 translation audit -->
     <string name="splash_status_starting">Alles wird vorbereitet…</string>

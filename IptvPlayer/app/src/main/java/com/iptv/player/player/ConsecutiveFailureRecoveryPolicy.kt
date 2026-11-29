@@ -24,17 +24,52 @@ package com.iptv.player.player
  *     channel failures with zero stable playbacks in between, [recordTerminalFailure]
  *     escalates to a controlled `:playback_recovery` process recycle — the
  *     automatic in-app equivalent of unplugging and replugging the Stick.
+ *
+ *  3. **Hardware picture lost (field report of 29 Nov 2026)**: after a long
+ *     libVLC session a Stick showed no picture on ExoPlayer or libVLC hardware
+ *     on any channel and limped on in software, which is never terminal, so
+ *     mode 2 never counted it. [recordHardwareVideoLoss] counts the channel
+ *     starts on which both hardware engines stayed without a picture; the
+ *     caller restarts the process, and when a recent restart did not help
+ *     ([deviceRestartRequired]) tells the viewer to restart the device.
  */
 internal class ConsecutiveFailureRecoveryPolicy(
     private val maxConsecutiveFailures: Int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
+    private val maxHardwareLossChannels: Int = DEFAULT_MAX_HARDWARE_LOSS_CHANNELS,
 ) {
     private var consecutiveFailures = 0
+    private var hardwareLossChannels = 0
+    private var lastHardwareLossChannel: String? = null
 
     val count: Int get() = consecutiveFailures
 
-    /** Any channel reaching sustained stable playback proves the process is healthy. */
-    fun onStablePlayback() {
+    /**
+     * Any channel reaching sustained stable playback proves the process is
+     * healthy. Only a [hardware] picture proves the hardware decoder is back.
+     */
+    fun onStablePlayback(hardware: Boolean = true) {
         consecutiveFailures = 0
+        if (hardware) clearHardwareLoss()
+    }
+
+    /**
+     * One channel start on which both hardware engines produced no picture.
+     * The same channel again proves nothing new about the device (it may be a
+     * broken stream). Returns true once [maxHardwareLossChannels] different
+     * channels in a row lost it with no stable hardware picture in between.
+     */
+    fun recordHardwareVideoLoss(channelKey: String?): Boolean {
+        if (channelKey != null && channelKey == lastHardwareLossChannel) return false
+        lastHardwareLossChannel = channelKey
+        hardwareLossChannels++
+        if (hardwareLossChannels < maxHardwareLossChannels) return false
+        clearHardwareLoss()
+        return true
+    }
+
+    private fun clearHardwareLoss() {
+        hardwareLossChannels = 0
+        lastHardwareLossChannel = null
     }
 
     /**
@@ -58,10 +93,23 @@ internal class ConsecutiveFailureRecoveryPolicy(
 
     fun reset() {
         consecutiveFailures = 0
+        clearHardwareLoss()
     }
 
     companion object {
         const val DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
+        /** Two unplayable channels in a row are common (a 4K group on a 1080p stick); three are not. */
+        const val DEFAULT_MAX_HARDWARE_LOSS_CHANNELS = 3
+
+        /** A process restart this recent that did not help leaves only the device. */
+        const val DEVICE_RESTART_WINDOW_MS = 10 * 60 * 1000L
+
+        /**
+         * True when the process was restarted within [DEVICE_RESTART_WINDOW_MS]
+         * (wall clock, 0 = never) and the hardware picture is lost again.
+         */
+        fun deviceRestartRequired(nowMs: Long, lastProcessRestartMs: Long): Boolean =
+            lastProcessRestartMs > 0L && nowMs - lastProcessRestartMs in 0..DEVICE_RESTART_WINDOW_MS
 
         /**
          * True when [check] measures frame-delivery quality rather than a dead
