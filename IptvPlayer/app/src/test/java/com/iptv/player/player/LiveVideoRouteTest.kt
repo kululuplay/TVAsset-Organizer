@@ -139,4 +139,22 @@ class LiveVideoRouteTest {
             ).next,
         )
     }
+
+    private val hd = StreamInfo(1920, 1080, 50f, "h264", null, "ExoPlayer")
+
+    @Test
+    fun `an engine without stream info keeps the size this channel last showed`() {
+        assertEquals(hd, LiveVideoRoute.knownStream(current = null, remembered = hd))
+        assertEquals(
+            hd,
+            LiveVideoRoute.knownStream(current = StreamInfo(0, 0, 0f, null, null, "VLC"), remembered = hd),
+        )
+    }
+
+    @Test
+    fun `fresh stream info replaces the remembered one`() {
+        val sd = StreamInfo(720, 576, 25f, "mpeg2", null, "VLC")
+        assertEquals(sd, LiveVideoRoute.knownStream(current = sd, remembered = hd))
+        assertNull(LiveVideoRoute.knownStream(current = null, remembered = null))
+    }
 }

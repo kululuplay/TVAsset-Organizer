@@ -212,6 +212,7 @@
     <string name="error_no_internet">تحقق من اتصالك بالإنترنت.</string>
     <string name="error_cannot_connect">تعذّر الاتصال بالخادم.</string>
     <string name="error_live_playback_failed">تعذّر متابعة التشغيل. يُرجى المحاولة مرة أخرى.</string>
+    <string name="error_restart_device">تعذّر عرض الصورة على هذا الجهاز حاليًا. يُرجى إعادة تشغيل الجهاز: افصله عن الكهرباء لمدة 10 ثوانٍ ثم حاول مرة أخرى.</string>
     <string name="playback_too_heavy_for_device">هذه القناة ثقيلة جدًا على هذا الجهاز. اختر نسخة SD إذا كان مزوّدك يوفرها.</string>
     <string name="error_bad_credentials">اسم المستخدم أو كلمة المرور غير صحيحة.</string>
     <string name="error_subscription_expired">انتهى اشتراكك.</string>

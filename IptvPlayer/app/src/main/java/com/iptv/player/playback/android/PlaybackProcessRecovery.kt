@@ -256,6 +256,10 @@ internal object PlaybackProcessRecovery {
             copy
         }
 
+    /** Wall-clock time of the last recovery whose Activity really started, or 0. */
+    fun lastRecoveryAtMs(context: Context): Long =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_RECOVERY_MS, 0L)
+
     /** Called only after the separate recovery Activity is actually alive. */
     fun acknowledgeRecovery(context: Context, requestedAtMs: Long): Boolean {
         if (requestedAtMs <= 0L) return false

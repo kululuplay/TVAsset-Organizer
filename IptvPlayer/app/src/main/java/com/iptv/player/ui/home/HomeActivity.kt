@@ -1972,6 +1972,11 @@ class HomeActivity : BaseActivity(), PlaybackProcessRecoveryTargetProvider {
             playbackSession.setPlaying(false)
             finishPreviewQoe(PlaybackEndReason.FATAL_FAILURE)
         }
+        override fun onDeviceRestartRequired() {
+            onFatalError()
+            if (castOwnsPreviewPlayback || castLoadPending) return
+            binding.previewStatus.setText(R.string.error_restart_device)
+        }
         override fun onStreamTooHeavyForDevice(width: Int, height: Int, codec: String?) {
             if (castOwnsPreviewPlayback || castLoadPending) return
             // Notice only: same status line as other preview failures, no focus

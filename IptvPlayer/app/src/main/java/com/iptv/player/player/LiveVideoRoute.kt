@@ -70,6 +70,14 @@ internal object LiveVideoRoute {
         return Resolved(next, softwareHdExcluded)
     }
 
+    /**
+     * Size and codec the ladder decides on: the failing engine's, or what this
+     * channel last showed. libVLC has none while a native call is pending, and
+     * 0x0 would let an HD stream through to the withheld software rung.
+     */
+    fun knownStream(current: StreamInfo?, remembered: StreamInfo?): StreamInfo? =
+        current?.takeIf { it.width > 0 && it.height > 0 } ?: remembered
+
     fun isHevcCodec(codec: String?): Boolean {
         val normalized = codec?.trim()?.lowercase().orEmpty()
         return normalized.contains("hevc") ||

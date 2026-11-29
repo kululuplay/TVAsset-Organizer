@@ -1,7 +1,7 @@
 {
   "deviceOverrides": [
     {
-      "match": { "manufacturer": "^Amazon$", "model": "^(AFTMM|AFTSS)$" },
+      "match": { "manufacturer": "^Amazon$", "model": "^(AFTMM|AFTSS|AFTSSS)$" },
       "set": { "startEngine": "VLC" }
     }
   ]

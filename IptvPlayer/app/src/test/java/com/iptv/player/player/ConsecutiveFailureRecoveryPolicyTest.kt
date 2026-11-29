@@ -82,4 +82,50 @@ class ConsecutiveFailureRecoveryPolicyTest {
             )
         }
     }
+
+    @Test
+    fun `three different channels in a row without a hardware picture ask for a process restart`() {
+        val policy = ConsecutiveFailureRecoveryPolicy()
+        assertFalse(policy.recordHardwareVideoLoss("channel-a"))
+        assertFalse(policy.recordHardwareVideoLoss("channel-b"))
+        assertTrue(policy.recordHardwareVideoLoss("channel-c"))
+    }
+
+    @Test
+    fun `the same channel losing its hardware picture again is not a further proof`() {
+        val policy = ConsecutiveFailureRecoveryPolicy()
+        assertFalse(policy.recordHardwareVideoLoss("channel-a"))
+        assertFalse(policy.recordHardwareVideoLoss("channel-b"))
+        assertFalse(policy.recordHardwareVideoLoss("channel-b"))
+        assertTrue(policy.recordHardwareVideoLoss("channel-c"))
+    }
+
+    @Test
+    fun `a stable hardware picture clears the hardware loss count`() {
+        val policy = ConsecutiveFailureRecoveryPolicy()
+        assertFalse(policy.recordHardwareVideoLoss("channel-a"))
+        assertFalse(policy.recordHardwareVideoLoss("channel-b"))
+        policy.onStablePlayback(hardware = true)
+        assertFalse(policy.recordHardwareVideoLoss("channel-c"))
+    }
+
+    @Test
+    fun `a stable software picture does not prove the hardware decoder is back`() {
+        val policy = ConsecutiveFailureRecoveryPolicy()
+        assertFalse(policy.recordHardwareVideoLoss("channel-a"))
+        assertFalse(policy.recordHardwareVideoLoss("channel-b"))
+        policy.onStablePlayback(hardware = false)
+        assertTrue(policy.recordHardwareVideoLoss("channel-c"))
+    }
+
+    @Test
+    fun `only a device restart is left when a recent process restart did not bring the picture back`() {
+        val now = 1_800_000_000_000L
+        val minute = 60_000L
+        assertTrue(ConsecutiveFailureRecoveryPolicy.deviceRestartRequired(now, now - 9 * minute))
+        assertFalse(ConsecutiveFailureRecoveryPolicy.deviceRestartRequired(now, now - 11 * minute))
+        // Never restarted, or a clock that moved back: restart the process first.
+        assertFalse(ConsecutiveFailureRecoveryPolicy.deviceRestartRequired(now, 0L))
+        assertFalse(ConsecutiveFailureRecoveryPolicy.deviceRestartRequired(now, now + minute))
+    }
 }
