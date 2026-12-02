@@ -2,6 +2,7 @@ package tv.kstream.app.kululu.playback
 
 import org.junit.Assert.*
 import org.junit.Test
+import tv.kstream.app.kululu.SupportPayloadPolicy
 
 class PlaybackUploadQueueTest {
     @Test fun `returning online prioritizes current state ahead of stale incident backlog`() {

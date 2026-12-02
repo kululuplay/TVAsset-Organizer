@@ -26,6 +26,7 @@ import tv.kstream.app.BuildConfig
 import tv.kstream.app.Xtream
 import java.io.File
 import java.util.UUID
+import tv.kstream.app.kululu.SupportPayloadPolicy
 
 /**
  * What one upload attempt came to. [acknowledgedId] is the sample id the server confirmed; the snapshot leaves the

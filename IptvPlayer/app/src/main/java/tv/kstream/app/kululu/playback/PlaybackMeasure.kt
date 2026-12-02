@@ -9,6 +9,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import tv.kstream.app.PlayRequest
 import tv.kstream.app.Xtream
+import tv.kstream.app.kululu.SupportClient
 import tv.kstream.app.kululu.playback.core.PlaybackContentIdentity
 import tv.kstream.app.kululu.playback.core.PlaybackContentKind
 import tv.kstream.app.kululu.playback.core.PlaybackEndReason
@@ -35,6 +36,10 @@ object PlaybackMeasure {
     /** Once, from the application class. Whatever goes wrong in here, the app starts. */
     fun init(app: Application) = fenced {
         PlaybackSupportReporter.init(app, runtime)
+        // The snapshots leave through the support desk client, with this installation's identity.
+        PlaybackSupportReporter.uploader = PlaybackUploader { context, sampleId, body ->
+            SupportClient.uploadPlayback(context, sampleId, body).let { UploadResult(it.acknowledgedId, it.rejected) }
+        }
         runtime.init(app.filesDir)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var started = 0
