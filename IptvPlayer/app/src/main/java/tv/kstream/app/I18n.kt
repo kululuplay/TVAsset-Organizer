@@ -11,8 +11,10 @@ import tv.kstream.app.kululu.Edition
 
 /** Text for the current app language. Reads Compose state, so screens redraw when the language changes. */
 // Kululu edition: Edition.TEXT holds the text of its own features and may replace a line of the player's table
-fun t(key: String): String = Edition.text(I18n.lang, key) ?: TRANSLATIONS[I18n.lang]?.get(key)
-    ?: Edition.text("en", key) ?: TRANSLATIONS.getValue("en")[key] ?: key
+fun t(key: String): String = Edition.brand(
+    Edition.text(I18n.lang, key) ?: TRANSLATIONS[I18n.lang]?.get(key)
+        ?: Edition.text("en", key) ?: TRANSLATIONS.getValue("en")[key] ?: key,
+)
 
 object I18n {
     var lang by mutableStateOf("en")

@@ -19,6 +19,9 @@ object Edition {
     val TEXT: List<Map<String, Map<String, String>>> = listOf(BASE_TEXT, UPDATE_TEXT)
 
     fun text(lang: String, key: String): String? = TEXT.firstNotNullOfOrNull { it[lang]?.get(key) }
+
+    /** The copied player names itself in a few lines ("Exit Kstream TV?"); here the app is Kululu IPTV. */
+    fun brand(text: String): String = text.replace("Kstream TV", "Kululu IPTV")
 }
 
 /** Lines of the player's own table that read differently here: the sign-in asks for no server. */
