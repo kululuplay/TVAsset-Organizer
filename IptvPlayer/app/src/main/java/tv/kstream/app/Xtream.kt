@@ -85,6 +85,7 @@ class HttpError(val code: Int) : IOException("HTTP $code")
 
 /** Debug builds only (adb logcat -s Kstream). URLs are cut out of the message because they carry the password. */
 fun logFailure(what: String, e: Throwable?) {
+    tv.kstream.app.kululu.AppLog.failure(what, e) // Kululu edition: failures also go into the log the support reports attach
     if (BuildConfig.DEBUG && e != null) {
         android.util.Log.w("Kstream", "$what: ${e.javaClass.simpleName}: ${e.message?.replace(Regex("https?://\\S+"), "<url>")}")
     }

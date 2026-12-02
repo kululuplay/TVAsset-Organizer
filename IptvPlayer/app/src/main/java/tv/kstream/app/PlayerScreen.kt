@@ -486,6 +486,8 @@ fun PlayerScreen(req: PlayRequest) {
                             Pill(if (playing) "" else t("play"), ::toggle, icon = if (playing) Ic.Pause else Ic.Play, primary = true)
                             if (hasTracks) Pill(t("audio_subs"), { panel = true }, icon = Ic.Subtitles)
                             req.next?.let { next -> Pill(t("next_episode"), { save(); nav.replace(Screen.Player(next())) }, icon = Ic.Next) }
+                            // Kululu edition: report a playback problem to the support desk; the controls step aside for the dialog
+                            Pill(t("sup_problem_vod"), { controls = false; tv.kstream.app.kululu.ProblemReport.open(nav, "${req.title} ${req.sub}", returnTo = rootReq) })
                             Spacer(Modifier.weight(1f))
                             T("${clock(pos)}  /  ${clock(dur)}", 15, Ui.Text2, FontWeight.Medium)
                         }

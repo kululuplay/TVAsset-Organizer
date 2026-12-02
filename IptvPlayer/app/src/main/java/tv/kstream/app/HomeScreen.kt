@@ -48,6 +48,7 @@ fun HomeScreen() {
     // Coming back to the home screen re-arms the parental lock
     LaunchedEffect(Unit) { Parental.unlocked = false }
     tv.kstream.app.kululu.UpdatePrompt(lastReq) // Kululu edition: offers a newer version of the app when there is one
+    tv.kstream.app.kululu.ResolvedNotice(lastReq) // Kululu edition: tells the viewer once that the support desk has finished a request
     val info by produceState<AccountInfo?>(null) { value = Store.account?.let { runCatching { Xtream.login(it) }.getOrNull() } }
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(15_000); value = System.currentTimeMillis() } }
 
@@ -71,6 +72,8 @@ fun HomeScreen() {
                 Tile(t("settings"), t("settings_sub"), Ic.Settings, Color(0xFF8792A8), Color(0xFF4A5268), Modifier.weight(1f).focusRequester(req(4))) { open(4, Screen.Settings) }
             }
         }
+        Spacer(Modifier.height(16.dp)) // Kululu edition: "İstek & Şikayet" sits under the tiles
+        tv.kstream.app.kululu.RequestsTile(Modifier.focusRequester(req(5))) { open(5, Screen.Requests) } // Kululu edition
         Spacer(Modifier.weight(1f))
         Store.account?.let { T("${it.user}  ·  ${it.host.substringAfter("://")}", 13, Ui.Text3) }
     }

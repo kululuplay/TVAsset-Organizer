@@ -90,8 +90,8 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     // FileProvider hands the downloaded update to the system installer
     implementation("androidx.core:core-ktx:1.13.1")
-    // the updater's requests to GitHub (Update.kt). Kept at the version Coil 2.7 already brings into the APK, so nothing
-    // is added to it: 5.x is another library generation and would replace Coil's as well.
+    // the updater (kululu/Update.kt) and the support desk client (kululu/SupportClient.kt). Kept at the version Coil 2.7
+    // already brings into the APK, so nothing is added to it: 5.x is another library generation.
     //noinspection NewerVersionAvailable
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 

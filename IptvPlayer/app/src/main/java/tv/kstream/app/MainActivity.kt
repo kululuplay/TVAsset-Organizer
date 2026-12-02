@@ -38,6 +38,7 @@ sealed interface Screen {
     data object Settings : Screen
     data class Categories(val type: String) : Screen
     data class Archive(val channel: Stream) : Screen
+    data object Requests : Screen // Kululu edition: "İstek & Şikayet", requests and complaints to the support desk
 
     /** A film or series asked for from outside, by the home screen's "Continue watching" row. */
     data class Open(val type: String, val id: Int) : Screen
@@ -85,8 +86,10 @@ class KstreamApp : Application(), ImageLoaderFactory {
     // Here, not in the activity: the TV's search can start the process through SearchProvider alone
     override fun onCreate() {
         super.onCreate()
+        tv.kstream.app.kululu.AppLog.start(this) // Kululu edition: the app's log and crash capture, before anything can fail
         Store.init(this)
         I18n.init()
+        tv.kstream.app.kululu.CrashReporter.uploadPendingIfAny(this) // Kululu edition: a crash of the last run goes to the support desk
     }
 
     override fun newImageLoader() = ImageLoader.Builder(this)
@@ -165,6 +168,7 @@ private fun App() {
                             Screen.Settings -> SettingsScreen()
                             is Screen.Categories -> CategoriesScreen(s.type)
                             is Screen.Archive -> ArchiveScreen(s.channel)
+                            Screen.Requests -> tv.kstream.app.kululu.RequestsScreen() // Kululu edition
                             is Screen.Open -> OpenScreen(s.type, s.id)
                         }
                     }

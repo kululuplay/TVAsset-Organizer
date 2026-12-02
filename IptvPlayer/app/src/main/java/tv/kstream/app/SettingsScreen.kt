@@ -117,6 +117,7 @@ fun SettingsScreen() {
                         Pill(if (reloaded) t("reloaded") else t("reload"), { Repo.clear(); reloaded = true }, icon = Ic.Replay)
                         Pill(t("sign_out"), { Store.signOut(); nav.reset(Screen.Login) }, icon = Ic.Logout)
                     }
+                    tv.kstream.app.kululu.DiagnosticReportButton() // Kululu edition: sends the app's log to the support desk
                 }
             }
         }

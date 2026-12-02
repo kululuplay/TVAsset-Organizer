@@ -382,6 +382,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                             true
                         }
                         AKey.KEYCODE_INFO -> { bump++; true }
+                        // Kululu edition: right reports "this channel stutters" to the support desk (the banner says so)
+                        AKey.KEYCODE_DPAD_RIGHT -> { playing?.let { tv.kstream.app.kululu.ProblemReport.open(nav, it.name, returnTo = req) }; true }
                         else -> ok
                     }
                 }.focusable(),
@@ -443,6 +445,7 @@ private fun Banner(ch: Stream, number: Int, epg: List<Epg>?, now: Long) {
             Column(horizontalAlignment = Alignment.End) {
                 T(hm(now), 28, weight = FontWeight.Light)
                 T(t("ok_list"), 11, Ui.Text3)
+                T("▶  ${t("sup_problem_live")}", 11, Ui.Text3) // Kululu edition: the right key opens the problem report
             }
         }
     }
