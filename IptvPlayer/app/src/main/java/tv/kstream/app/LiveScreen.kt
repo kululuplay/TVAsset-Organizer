@@ -39,6 +39,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 
 private val PreviewW = 360.dp
 private val PreviewH = 202.dp
@@ -122,7 +123,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         // connection of beIN SPORTS 2 HD and gone after tuning again, so the channel is reopened instead of left broken.
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
-                if (gaps.hit(SystemClock.elapsedRealtime())) reopen()
+                if (PlaybackMeasure.audioBurst(player, gaps.hit(SystemClock.elapsedRealtime()))) reopen() // Kululu edition: audioBurst hands the answer through
             }
         })
         player.addListener(object : Player.Listener {
@@ -134,7 +135,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = playbackErrorText(error)
+                // Kululu edition: PlaybackMeasure.fatal hands the text through
+                if (retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
             }
         })
         onDispose { player.release() }
@@ -145,6 +147,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         reopened[0] = 0L
         failed = null
         if (BuildConfig.DEBUG) android.util.Log.d("Kstream", "play ${sec.byId[playId]?.name}")
+        PlaybackMeasure.begin(player, radio, playId, sec.byId[playId]?.name) // Kululu edition
         // stop() releases the video decoder. Without it the decoder is reused for the next channel, and Amlogic
         // decoders (Mi TV Stick 4K) then keep the previous channel's frame duration: a 25 fps channel opened after a
         // 50 fps one gets its frames stamped 20 ms apart with a 0.4 s jump every 20 frames, which shows as stutter.
@@ -156,7 +159,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     PlayerLifecycle(player, live = true)
     DecoderStats(player)
     // A frozen decoder gets the channel reopened once; if it freezes again the viewer is told why
-    DecoderWatchdog(player) { if (!reopen()) { player.stop(); failed = t("err_format") } }
+    DecoderWatchdog(player) { if (!reopen()) { player.stop(); failed = PlaybackMeasure.fatal(player, t("err_format")) } } // Kululu edition: fatal
     // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio gets one: its picture stands still
     tv.kstream.app.kululu.Screensaver.Playing(!radio && playId != 0 && failed == null)
 

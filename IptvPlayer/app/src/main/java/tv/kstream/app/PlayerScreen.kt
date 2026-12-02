@@ -70,6 +70,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
 
 /** [next] builds the request for the following episode, when there is one. */
@@ -120,6 +121,7 @@ fun buildPlayer(ctx: Context): ExoPlayer {
         )
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .build().apply {
+            PlaybackMeasure.attach(this, http) // Kululu edition: playback measurements for the support desk
             // debug builds log which decoder each stream ends up on (adb logcat -s EventLogger)
             if (BuildConfig.DEBUG) addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger())
             trackSelectionParameters = trackSelectionParameters.buildUpon().setPreferredAudioLanguage(I18n.lang).build()
@@ -256,7 +258,7 @@ fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
             )
             shown = c?.renderedOutputBufferCount ?: -1
             flat = if (stuck) flat + 1 else 0
-            if (flat >= 8) { flat = 0; onStuck() }
+            if (flat >= 8) { flat = 0; PlaybackMeasure.decoderStuck(player); onStuck() } // Kululu edition: decoderStuck
         }
     }
 }
@@ -304,6 +306,7 @@ fun PlayerScreen(req: PlayRequest) {
     val nav = LocalNav.current
     val player = remember {
         buildPlayer(ctx).apply {
+            PlaybackMeasure.begin(this, req) // Kululu edition
             setMediaItem(MediaItem.fromUri(req.url))
             if (req.start > 0) seekTo(req.start)
             prepare()
@@ -371,7 +374,8 @@ fun PlayerScreen(req: PlayRequest) {
                 // A catch-up programme the server refuses is not in its archive: trying again would only delay saying so.
                 val archive = req.resume.type == "arc"
                 val refused = archive && e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
-                if (!refused && retries[0]++ < 2) scope.launch { delay(1500); player.prepare() } else { error = playbackErrorText(e, archive); controls = true }
+                // Kululu edition: PlaybackMeasure.fatal hands the text through
+                if (!refused && retries[0]++ < 2) scope.launch { delay(1500); player.prepare() } else { error = PlaybackMeasure.fatal(player, playbackErrorText(e, archive)); controls = true }
             }
         })
         // save() also runs before every nav.pop() below: the screen underneath is composed, and reads the resume
@@ -407,7 +411,7 @@ fun PlayerScreen(req: PlayRequest) {
         val now = SystemClock.elapsedRealtime()
         player.stop()
         if (reopened[0] == 0L || now - reopened[0] > 60_000) { reopened[0] = now; player.prepare() }
-        else { error = t("err_format"); controls = true }
+        else { error = PlaybackMeasure.fatal(player, t("err_format")); controls = true } // Kululu edition: fatal
     }
     BackHandler {
         when {

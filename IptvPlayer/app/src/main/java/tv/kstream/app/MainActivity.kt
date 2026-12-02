@@ -89,6 +89,7 @@ class KstreamApp : Application(), ImageLoaderFactory {
         tv.kstream.app.kululu.AppLog.start(this) // Kululu edition: the app's log and crash capture, before anything can fail
         Store.init(this)
         I18n.init()
+        tv.kstream.app.kululu.playback.PlaybackMeasure.init(this) // Kululu edition: playback measurements for the support desk
         tv.kstream.app.kululu.CrashReporter.uploadPendingIfAny(this) // Kululu edition: a crash of the last run goes to the support desk
     }
 
