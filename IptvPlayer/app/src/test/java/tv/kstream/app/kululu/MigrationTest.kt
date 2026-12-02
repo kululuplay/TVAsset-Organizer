@@ -47,8 +47,8 @@ class MigrationTest {
 
     @Test fun positionsOfFilmsAndEpisodesAreRewritten() {
         val film = OldData.Resume("vod_9475", 291_044, 5_566_126, 1_795_596_400_594, "A film", "https://img/p.jpg",
-            "https://kululu.live/movie/u1/p1/9475.mkv", "9475", null, 0, 0)
-        val episode = OldData.Resume("ep_771", 60_000, 2_400_000, 5, "A series", "", "http://h/series/u/p/771.mp4?x=1", null, "33", 2, 4)
+            "https://files.example/films/9475.mkv", "9475", null, 0, 0)
+        val episode = OldData.Resume("ep_771", 60_000, 2_400_000, 5, "A series", "", "http://files.example/episodes/771.mp4?x=1", null, "33", 2, 4)
         val list = MigrationMap.resumes(old(resumes = listOf(
             film, episode,
             film.copy(contentId = "vod_1", vodId = "1", positionMs = 0),      // never started

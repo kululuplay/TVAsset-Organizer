@@ -54,6 +54,12 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
 
+    lint {
+        // The copied player was never run through lint; what it reports there today is recorded in the baseline, so
+        // lint still fails the build on anything new.
+        baseline = file("lint-baseline.xml")
+    }
+
     testOptions {
         // org.json and android.util.Log stubs return defaults instead of throwing in JVM unit tests
         unitTests { isReturnDefaultValues = true }

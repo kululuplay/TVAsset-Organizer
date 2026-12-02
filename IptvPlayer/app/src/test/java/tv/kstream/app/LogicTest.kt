@@ -12,7 +12,7 @@ import javax.net.ssl.SSLHandshakeException
 class LogicTest {
     @Test fun hostIsNormalized() {
         assertEquals("http://example.com:8080", normalizeHost("  example.com:8080/ "))
-        assertEquals("https://example.com", normalizeHost("https://example.com/get.php?username=a&password=b"))
+        assertEquals("https://example.com", normalizeHost("https://example.com/get.php?username=user&password=pass"))
         assertEquals("", normalizeHost("   "))
     }
 
