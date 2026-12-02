@@ -47,6 +47,7 @@ fun HomeScreen() {
     }
     // Coming back to the home screen re-arms the parental lock
     LaunchedEffect(Unit) { Parental.unlocked = false }
+    tv.kstream.app.kululu.UpdatePrompt(lastReq) // Kululu edition: offers a newer version of the app when there is one
     val info by produceState<AccountInfo?>(null) { value = Store.account?.let { runCatching { Xtream.login(it) }.getOrNull() } }
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(15_000); value = System.currentTimeMillis() } }
 

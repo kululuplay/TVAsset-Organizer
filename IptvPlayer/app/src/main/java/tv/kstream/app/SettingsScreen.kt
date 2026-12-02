@@ -110,6 +110,7 @@ fun SettingsScreen() {
                         Line(t("connections"), "${it.activeConnections.ifEmpty { "0" }} / ${it.maxConnections.ifEmpty { "-" }}")
                     }
                     Line(t("version"), BuildConfig.VERSION_NAME)
+                    tv.kstream.app.kululu.UpdateRow() // Kululu edition: "check for updates" and what it found
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Pill(if (reloaded) t("reloaded") else t("reload"), { Repo.clear(); reloaded = true }, icon = Ic.Replay)
