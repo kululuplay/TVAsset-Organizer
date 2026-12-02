@@ -162,17 +162,20 @@ object MigrationMap {
             null
         }
 
-    /** Old ids: a bare channel id, "vod_<id>" or "series_<id>". New keys: "live:<id>", "radio:<id>", "vod:<id>", "series:<id>". */
+    /** The old app named a portal channel "xt_live_<stream id>" (TV and radio alike); the new one uses the stream id. */
+    private fun channelId(id: String): Int? = id.removePrefix("xt_live_").toIntOrNull()
+
+    /** Old ids: "xt_live_<id>", "vod_<id>" or "series_<id>". New keys: "live:<id>", "radio:<id>", "vod:<id>", "series:<id>". */
     fun favourites(old: OldData): Set<String> = old.favourites.mapNotNull { id ->
         when {
             id.startsWith("vod_") -> id.removePrefix("vod_").toIntOrNull()?.let { "vod:$it" }
             id.startsWith("series_") -> id.removePrefix("series_").toIntOrNull()?.let { "series:$it" }
-            else -> id.toIntOrNull()?.let { if (id in old.radioChannels) "radio:$it" else "live:$it" }
+            else -> channelId(id)?.let { if (id in old.radioChannels) "radio:$it" else "live:$it" }
         }
     }.toSet()
 
     fun recent(old: OldData, radio: Boolean): List<Int> =
-        old.recent.filter { (it in old.radioChannels) == radio }.mapNotNull { it.toIntOrNull() }.distinct().take(30)
+        old.recent.filter { (it in old.radioChannels) == radio }.mapNotNull(::channelId).distinct().take(30)
 
     fun watchedEpisodes(old: OldData): Set<Int> =
         old.watched.mapNotNull { it.takeIf { id -> id.startsWith("ep_") }?.removePrefix("ep_")?.toIntOrNull() }.toSet()

@@ -35,12 +35,16 @@ class MigrationTest {
     }
 
     @Test fun favouritesKeepTheirKind() {
-        val data = old(favourites = listOf("48", "vod_9475", "series_12", "900", "x", "vod_abc"), radio = setOf("900"))
-        assertEquals(setOf("live:48", "vod:9475", "series:12", "radio:900"), MigrationMap.favourites(data))
+        // the old app's channel ids carry a prefix; a list from a playlist file ("m3u_...") has no place in the new app
+        val data = old(
+            favourites = listOf("xt_live_48", "vod_9475", "series_12", "xt_live_900", "m3u_abc", "vod_abc", "7"),
+            radio = setOf("xt_live_900"),
+        )
+        assertEquals(setOf("live:48", "vod:9475", "series:12", "radio:900", "live:7"), MigrationMap.favourites(data))
     }
 
     @Test fun recentChannelsSplitIntoTvAndRadio() {
-        val data = old(recent = listOf("5", "900", "5", "6"), radio = setOf("900"))
+        val data = old(recent = listOf("xt_live_5", "xt_live_900", "xt_live_5", "xt_live_6"), radio = setOf("xt_live_900"))
         assertEquals(listOf(5, 6), MigrationMap.recent(data, radio = false))
         assertEquals(listOf(900), MigrationMap.recent(data, radio = true))
     }
@@ -67,7 +71,7 @@ class MigrationTest {
 
     @Test fun everythingLandsUnderTheNewStoresKeys() {
         val editor = FakeEditor()
-        MigrationMap.write(old(favourites = listOf("48"), watched = listOf("ep_7", "vod_3", "ep_x"), pin = "4711", language = "tr"), editor)
+        MigrationMap.write(old(favourites = listOf("xt_live_48"), watched = listOf("ep_7", "vod_3", "ep_x"), pin = "4711", language = "tr"), editor)
         val v = editor.values
         assertEquals(Edition.SERVER, v["host"]); assertEquals("u1", v["user"]); assertEquals("p1", v["pass"])
         assertEquals(setOf("live:48"), v["favorites"])
@@ -80,7 +84,7 @@ class MigrationTest {
 
     @Test fun withoutAnAccountTheRestStillMoves() {
         val editor = FakeEditor()
-        MigrationMap.write(old(serverUrl = "http://other.example", favourites = listOf("48"), pin = "12"), editor)
+        MigrationMap.write(old(serverUrl = "http://other.example", favourites = listOf("xt_live_48"), pin = "12"), editor)
         assertFalse("host" in editor.values); assertFalse("user" in editor.values)
         assertEquals(setOf("live:48"), editor.values["favorites"])
         assertFalse("a PIN that is not four digits is not taken", "pin" in editor.values)
