@@ -33,9 +33,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,6 +104,10 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     val player = remember { buildPlayer(ctx) }
     var buffering by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
+    // Kululu edition: this portal's radio stations carry a picture (a fireplace film), shown like a channel's. Without a
+    // surface the decoder watchdog below took the undrawn frames for a frozen decoder and stopped every station after 16 s.
+    var hasVideo by remember { mutableStateOf(false) }
+    val picture = !radio || hasVideo
     val retries = remember { intArrayOf(0) }
     val reopened = remember { longArrayOf(0L) }
     val gaps = remember { Burst(4, 10_000) }
@@ -134,6 +140,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 if (state == Player.STATE_ENDED) player.seekToDefaultPosition()
             }
 
+            override fun onTracksChanged(tracks: Tracks) { hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) }
+
             override fun onPlayerError(error: PlaybackException) {
                 // Kululu edition: PlaybackMeasure.fatal hands the text through
                 if (retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
@@ -160,8 +168,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderStats(player)
     // A frozen decoder gets the channel reopened once; if it freezes again the viewer is told why
     DecoderWatchdog(player) { if (!reopen()) { player.stop(); failed = PlaybackMeasure.fatal(player, t("err_format")) } } // Kululu edition: fatal
-    // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio gets one: its picture stands still
-    tv.kstream.app.kululu.Screensaver.Playing(!radio && playId != 0 && failed == null)
+    // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio without a picture gets one: its logo stands still
+    tv.kstream.app.kululu.Screensaver.Playing(picture && playId != 0 && failed == null)
 
     fun tune(cat: String, id: Int) {
         if (id != playId) {
@@ -295,7 +303,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                                 {
                                     // first OK tunes the preview, OK on the tuned channel goes full screen;
                                     // in the list opened over the picture, OK tunes and closes the list
-                                    if (overlay) { overlay = false; bump++ } else if (isPlaying && !radio) fullscreen = true
+                                    if (overlay) { overlay = false; bump++ } else if (isPlaying && picture) fullscreen = true
                                     tune(catId, ch.id)
                                 },
                                 // Forward on a channel that has an archive opens its past programmes
@@ -323,7 +331,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.width(PreviewW).fillMaxHeight()) {
                     Spacer(Modifier.height(PreviewH + 12.dp)) // the preview itself is laid over this gap, see below
-                    if (!overlay) { if (radio) RadioPanel(playing) else EpgPanel(epgFor, epg, now, playing != null) }
+                    if (!overlay) { if (radio) RadioPanel(playing, hasVideo) else EpgPanel(epgFor, epg, now, playing != null) }
                 }
             }
         }
@@ -332,10 +340,10 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         // One video view for both modes: it is resized, never recreated, so going full screen does not restart the stream
         val frame = if (fullscreen) Modifier.fillMaxSize()
         else Modifier.align(Alignment.TopEnd).padding(top = PadV, end = PadH).size(PreviewW, PreviewH)
-        if (!radio) VideoSurface(player, frame)
+        VideoSurface(player, frame)
         if (!fullscreen) Box(frame.roundedFrame(), Alignment.Center) {
             when {
-                radio -> RadioArt(playing, buffering)
+                radio && !hasVideo && failed == null -> RadioArt(playing, buffering)
                 playing == null -> Column(
                     Modifier.fillMaxSize().background(Ui.Panel), Arrangement.Center, Alignment.CenterHorizontally,
                 ) {
@@ -392,11 +400,12 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 }.focusable(),
             ) {
                 if (failed != null) T(failed ?: "", 18, Ui.Text, maxLines = 3, align = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(60.dp))
+                else if (radio && !hasVideo) RadioArt(playing, buffering)
                 else if (buffering) CircularProgressIndicator(Modifier.align(Alignment.Center), Color.White, strokeWidth = 3.dp)
                 AnimatedVisibility(
                     banner && !overlay, Modifier.align(Alignment.BottomCenter),
                     enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut(),
-                ) { if (playing != null) Banner(playing, list(playCat).indexOfFirst { it.id == playId } + 1, epg, now) }
+                ) { if (playing != null) Banner(playing, list(playCat).indexOfFirst { it.id == playId } + 1, epg, now, guide = !radio) }
             }
             if (overlay) {
                 BackHandler { overlay = false }
@@ -418,7 +427,7 @@ private fun progress(e: Epg, now: Long) = (now - e.start).toFloat() / (e.end - e
 
 /** Bottom strip shown on every channel change in full screen: logo, number, what is on now and next. */
 @Composable
-private fun Banner(ch: Stream, number: Int, epg: List<Epg>?, now: Long) {
+private fun Banner(ch: Stream, number: Int, epg: List<Epg>?, now: Long, guide: Boolean) {
     val cur = current(epg, now)
     val next = epg?.firstOrNull { it.start > now }
     Box(
@@ -442,7 +451,7 @@ private fun Banner(ch: Stream, number: Int, epg: List<Epg>?, now: Long) {
                         T(timeRange(cur.start, cur.end), 13, Ui.Text2)
                         ProgressBar(progress(cur, now), Modifier.width(260.dp).height(4.dp))
                     }
-                } else T(t("no_epg"), 15, Ui.Text2)
+                } else if (guide) T(t("no_epg"), 15, Ui.Text2)
                 if (next != null) T("${t("next")}  ${hm(next.start)}  ${next.title}", 14, Ui.Text2)
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -503,7 +512,7 @@ private fun EpgPanel(ch: Stream?, epg: List<Epg>?, now: Long, tuned: Boolean) = 
 }
 
 @Composable
-private fun RadioPanel(playing: Stream?) = Panel {
+private fun RadioPanel(playing: Stream?, picture: Boolean) = Panel {
     if (playing == null) T(t("ok_watch"), 13, Ui.Text3)
     else {
         T(t("now_playing").uppercase(), 10, Ui.Text3, FontWeight.Bold)
@@ -511,7 +520,7 @@ private fun RadioPanel(playing: Stream?) = Panel {
         T(playing.name, 18, weight = FontWeight.SemiBold, maxLines = 2)
     }
     Spacer(Modifier.weight(1f))
-    T(t("fav_hint"), 11, Ui.Text3)
+    T(if (picture) t("ok_fullscreen") + "  ·  " + t("fav_hint") else t("fav_hint"), 11, Ui.Text3, maxLines = 2)
 }
 
 @Composable
