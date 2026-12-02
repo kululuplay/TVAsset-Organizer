@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import tv.kstream.app.kululu.TrailerPill // Kululu edition
 
 @Composable
 fun DetailScreen(item: Stream, series: Boolean) = if (series) SeriesDetail(item) else MovieDetail(item)
@@ -115,6 +116,7 @@ private fun MovieDetail(item: Stream) {
                     Spacer(Modifier.height(14.dp))
                     ProgressBar(resume.pos.toFloat() / resume.dur, Modifier.width(280.dp).height(4.dp))
                 }
+                TrailerPill(info?.trailer, Modifier.padding(top = 12.dp)) // Kululu edition: a row of its own, the one above is full
             }
         }
     }
@@ -171,10 +173,14 @@ private fun SeriesDetail(item: Stream) {
         Row(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp), horizontalArrangement = Arrangement.spacedBy(36.dp)) {
             Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 val shape = RoundedCornerShape(12.dp)
-                NetImage(
-                    sized(data?.info?.cover?.ifBlank { null } ?: item.icon, 342), item.name,
-                    Modifier.width(110.dp).aspectRatio(2f / 3f).clip(shape).background(Ui.PanelHi).border(1.dp, Ui.Line, shape), letter = 34,
-                )
+                // Kululu edition: the trailer action stands beside the poster; this column has no height left for another row
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    NetImage(
+                        sized(data?.info?.cover?.ifBlank { null } ?: item.icon, 342), item.name,
+                        Modifier.width(110.dp).aspectRatio(2f / 3f).clip(shape).background(Ui.PanelHi).border(1.dp, Ui.Line, shape), letter = 34,
+                    )
+                    TrailerPill(data?.info?.trailer)
+                }
                 Spacer(Modifier.height(14.dp))
                 T(item.name, 28, weight = FontWeight.Bold, maxLines = 2)
                 Spacer(Modifier.height(8.dp))

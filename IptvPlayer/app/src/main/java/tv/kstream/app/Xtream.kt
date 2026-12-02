@@ -75,6 +75,7 @@ data class Info(
     val plot: String = "", val cast: String = "", val director: String = "", val genre: String = "",
     val release: String = "", val rating: String = "", val duration: String = "",
     val backdrop: String = "", val cover: String = "", val ext: String = "",
+    val trailer: String = "", // Kululu edition: youtube_trailer as the portal sends it, for kululu/Trailer.kt
 )
 
 data class Episode(val id: Int, val season: Int, val num: Int, val title: String, val ext: String, val plot: String, val image: String, val duration: String)
@@ -311,8 +312,10 @@ object Xtream {
     private fun info(r: JsonReader): Info {
         var plot = ""; var cast = ""; var director = ""; var genre = ""; var release = ""
         var rating = ""; var duration = ""; var backdrop = ""; var cover = ""
+        var trailer = "" // Kululu edition
         r.obj {
             when (it) {
+                "youtube_trailer" -> trailer = r.str().trim() // Kululu edition
                 "plot", "description" -> r.str().let { v -> if (v.isNotBlank()) plot = v.trim() }
                 "cast", "actors" -> r.str().let { v -> if (v.isNotBlank()) cast = v.trim() }
                 "director" -> director = r.str().trim()
@@ -325,7 +328,7 @@ object Xtream {
                 else -> r.skipValue()
             }
         }
-        return Info(plot, cast, director, genre, release, rating, duration, backdrop, cover)
+        return Info(plot, cast, director, genre, release, rating, duration, backdrop, cover, trailer = trailer) // Kululu edition: trailer
     }
 
     suspend fun vodInfo(id: Int): Info = io {

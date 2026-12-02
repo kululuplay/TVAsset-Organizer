@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
+import tv.kstream.app.kululu.Screensaver // Kululu edition
 
 sealed interface Screen {
     data object Login : Screen
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         open(intent)
+        Screensaver.watch(window) // Kululu edition: it counts the time since the last input, and takes the key press that closes it
         setContent { App() }
     }
 
@@ -168,6 +170,7 @@ private fun App() {
                     }
                 }
                 nav.dialog?.invoke()
+                Screensaver.Layer() // Kululu edition
             }
         }
     }

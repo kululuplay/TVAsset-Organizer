@@ -73,6 +73,7 @@ fun SettingsScreen() {
                         T(t("autostart"), 15, fg, modifier = Modifier.weight(1f))
                         T(if (autoStart) t("on") else t("off"), 15, fg, FontWeight.SemiBold)
                     }
+                    tv.kstream.app.kululu.Screensaver.Setting() // Kululu edition
                 }
                 2 -> {
                     // Turning the lock off and changing the PIN both ask for the current PIN first

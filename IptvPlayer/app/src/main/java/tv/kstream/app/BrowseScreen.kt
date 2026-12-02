@@ -29,6 +29,8 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.RECOMMENDED // Kululu edition
+import tv.kstream.app.kululu.Recommend // Kululu edition
 
 private const val COLUMNS = 6
 private val SORTS = listOf("new", "az", "rating")
@@ -55,8 +57,10 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
     val own = remember(sec, Store.catsVersion) {
         arrangeCategories(sec.categories.filter { it.id != ALL }, Store.catOrder(type), Store.catHidden(type)).ifEmpty { sec.categories }
     }
-    val cats = remember(own, resumes) {
-        listOf(Category(SEARCH, ""), Category(FAVORITES, "")) + (if (resumes.isEmpty()) emptyList() else listOf(Category(CONTINUE, ""))) + own
+    // Kululu edition: the "Recommended" row. Worked out once per visit, so it does not change under the cursor when a title is marked as favourite
+    val picks = remember(sec, locked) { Recommend.forViewer(sec, type, locked) }
+    val cats = remember(own, resumes, picks) { // Kululu edition: picks, Recommend.row
+        listOf(Category(SEARCH, ""), Category(FAVORITES, "")) + (if (resumes.isEmpty()) emptyList() else listOf(Category(CONTINUE, ""))) + Recommend.row(picks) + own
     }
 
     // Selection is kept by id: the "Continue watching" row can appear between visits and would shift indexes
@@ -68,12 +72,13 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
     var typing by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(Store.sort) }
 
-    fun list(cat: String) = sec.list(cat, locked, query, favorites, resumeIds)
+    fun list(cat: String) = if (cat == RECOMMENDED) picks else sec.list(cat, locked, query, favorites, resumeIds) // Kululu edition: RECOMMENDED
     val catIdx = cats.indexOfFirst { it.id == catId }.coerceAtLeast(0)
     val unsorted = remember(catId, locked, query, favorites) { list(catId) }
     val items = remember(unsorted, sort, catId) {
         when {
             catId == CONTINUE -> unsorted // most recently watched first, whatever the sort
+            catId == RECOMMENDED -> unsorted // Kululu edition: best first, whatever the sort
             sort == "az" -> unsorted.map { fold(it.name) to it }.sortedBy { it.first }.map { it.second }
             sort == "rating" -> unsorted.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
             else -> unsorted // the catalogue is already newest first
@@ -144,7 +149,7 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
             else Row(Modifier.height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 T(catLabel(cats[catIdx]), 17, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (!sealed) T("${items.size}", 13, Ui.Text3)
-                if (!sealed && catId != CONTINUE) Focusable(
+                if (!sealed && catId != CONTINUE && catId != RECOMMENDED) Focusable( // Kululu edition: RECOMMENDED
                     {
                         sort = SORTS[(SORTS.indexOf(sort) + 1) % SORTS.size]
                         Store.sort = sort

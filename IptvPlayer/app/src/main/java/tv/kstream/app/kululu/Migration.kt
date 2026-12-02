@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -78,6 +79,7 @@ object Migration {
         var recent = emptyList<String>()
         var radio = emptySet<String>()
         var watched = emptyList<String>()
+        var played = emptyList<String>()
         var resumes = emptyList<OldData.Resume>()
         val dbFile = ctx.getDatabasePath("iptv.db")
         if (dbFile.exists()) {
@@ -93,6 +95,8 @@ object Migration {
                 // Rows of the active profile; a database from before profiles has them under 0 or 1.
                 val owner = arrayOf(profile.toString())
                 watched = column("SELECT contentId FROM watched WHERE profileId = ?", owner)
+                // what the old app's recommendations went by: "movie:<id>" and "series:<id>", last watched first
+                played = column("SELECT kind || ':' || itemId FROM watch_signals WHERE profileId = ? ORDER BY lastWatchedAt DESC LIMIT 300", owner)
                 resumes = runCatching {
                     db.rawQuery(
                         "SELECT contentId, positionMs, durationMs, updatedAt, title, posterUrl, streamUrl, vodId, seriesId, " +
@@ -124,6 +128,7 @@ object Migration {
             hidden = mapOf("live" to set("hidden_cats_live"), "vod" to set("hidden_cats_vod"), "series" to set("hidden_cats_series")),
             order = mapOf("live" to text("cat_order_live"), "vod" to text("cat_order_vod"), "series" to text("cat_order_series")),
             favourites = favourites, recent = recent, radioChannels = radio, watched = watched, resumes = resumes,
+            played = played, screensaverMin = settings[intPreferencesKey("screensaver_min")],
         )
     }
 
@@ -143,6 +148,7 @@ data class OldData(
     val hidden: Map<String, Set<String>>, val order: Map<String, String?>,
     val favourites: List<String>, val recent: List<String>, val radioChannels: Set<String>,
     val watched: List<String>, val resumes: List<Resume>,
+    val played: List<String> = emptyList(), val screensaverMin: Int? = null,
 ) {
     data class Resume(
         val contentId: String, val positionMs: Long, val durationMs: Long, val updatedAt: Long, val title: String,
@@ -202,6 +208,19 @@ object MigrationMap {
         }
     }
 
+    /**
+     * Films or series the viewer played in the old app, last watched first, for Store.started: the recommendations leave
+     * them out and learn from them. A film watched to the end is in the old "watched" list as well. type: vod | series
+     */
+    fun started(old: OldData, type: String): List<Int> {
+        val kind = if (type == "vod") "movie:" else "series:"
+        val finished = if (type == "vod") old.watched.filter { it.startsWith("vod_") }.map { it.removePrefix("vod_") } else emptyList()
+        return (old.played.filter { it.startsWith(kind) }.map { it.removePrefix(kind) } + finished).mapNotNull { it.toIntOrNull() }.distinct().take(300)
+    }
+
+    /** The old app offered off, 5, 10, 15 and 30 minutes; this one has no 15. null: never set, the default applies. */
+    fun screensaverMinutes(old: OldData): Int? = old.screensaverMin?.let { m -> Screensaver.CHOICES.lastOrNull { it <= m } ?: 0 }
+
     /** Writes everything into the new store's editor (the "kstream" preferences, keys as in Store.kt). */
     fun write(old: OldData, edit: SharedPreferences.Editor) {
         account(old)?.let { (user, pass) ->
@@ -212,6 +231,8 @@ object MigrationMap {
         recent(old, radio = true).takeIf { it.isNotEmpty() }?.let { edit.putString("recent_radio", it.joinToString(",")) }
         watchedEpisodes(old).takeIf { it.isNotEmpty() }?.let { edit.putString("watched", it.joinToString(",")) }
         resumes(old).takeIf { it.isNotEmpty() }?.let { list -> edit.putString("resume", JSONArray(list).toString()) }
+        for (type in listOf("vod", "series")) started(old, type).takeIf { it.isNotEmpty() }?.let { edit.putString("started_$type", it.joinToString(",")) }
+        screensaverMinutes(old)?.let { edit.putInt("screensaver_min", it) }
         for (type in listOf("live", "vod", "series")) {
             old.hidden[type]?.takeIf { it.isNotEmpty() }?.let { edit.putStringSet("cat_hidden_$type", it) }
             // the old order is one id per line; an id can hold neither a comma nor a line break

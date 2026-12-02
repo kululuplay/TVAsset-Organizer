@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import androidx.core.content.edit // Kululu edition
 import tv.kstream.app.kululu.Migration
 
 /** Everything that survives a restart: account, settings, favourites, resume positions. */
@@ -72,6 +73,20 @@ object Store {
     var lockAdult: Boolean
         get() = p.getBoolean("lock_adult", true)
         set(v) = p.edit().putBoolean("lock_adult", v).apply()
+
+    // Kululu edition: minutes without a key press before the screensaver starts, 0 for never. 10 as in the old app.
+    var screensaverMin: Int
+        get() = p.getInt("screensaver_min", 10)
+        set(v) = p.edit { putInt("screensaver_min", v) }
+
+    // Kululu edition: films and series the viewer has played, newest first. A film watched to the end keeps no resume
+    // position, and the recommendations must still know it. type: vod | series
+    fun started(type: String): List<Int> = p.getString("started_$type", "")!!.split(',').mapNotNull { it.toIntOrNull() }
+    private fun noteStarted(r: Resume) {
+        if (r.type != "vod" && r.type != "series") return // not catch-up
+        val list = started(r.type)
+        if (list.firstOrNull() != r.id) p.edit { putString("started_${r.type}", (listOf(r.id) + (list - r.id)).take(300).joinToString(",")) }
+    }
 
     /** Keys like "live:12", "vod:7", "series:3". Compose state, so stars and the Favourites row update at once. */
     var favorites by mutableStateOf<Set<String>>(emptySet())
@@ -148,7 +163,7 @@ object Store {
 
     fun resume(key: String): Resume? = all()[key]
     // Every change is mirrored to the home screen's "Continue watching" row
-    fun saveResume(r: Resume) { all()[r.key] = r; persist(); WatchNext.update(r) }
+    fun saveResume(r: Resume) { all()[r.key] = r; persist(); WatchNext.update(r); noteStarted(r) } // Kululu edition: noteStarted
     fun removeResume(key: String) { val r = all().remove(key) ?: return; persist(); WatchNext.remove(r) }
 
     /** Newest first, one entry per movie or series. type: vod | series */
@@ -166,6 +181,7 @@ object Store {
         p.edit().remove("favorites").remove("recent_live").remove("recent_radio").remove("watched").apply {
             listOf("live", "radio", "vod", "series").forEach { remove("cat_order_$it"); remove("cat_hidden_$it") }
         }.apply()
+        p.edit { remove("started_vod"); remove("started_series") } // Kululu edition
         Repo.clear()
     }
 }

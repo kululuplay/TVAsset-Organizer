@@ -16,7 +16,7 @@ object Edition {
      * Text of the features that exist only in this edition, one table per feature: language code -> key -> text, with
      * the same eleven languages as I18n.kt. Looked up before the player's own table, so a line can be replaced. A feature adds its table here.
      */
-    val TEXT: List<Map<String, Map<String, String>>> = listOf(BASE_TEXT, UPDATE_TEXT)
+    val TEXT: List<Map<String, Map<String, String>>> = listOf(BASE_TEXT, UPDATE_TEXT, EXTRAS_TEXT)
 
     fun text(lang: String, key: String): String? = TEXT.firstNotNullOfOrNull { it[lang]?.get(key) }
 

@@ -78,6 +78,7 @@ fun Categories(
                     selected = i == selected, height = 40.dp, onFocus = { onFocus(c) },
                 ) { fg, _ ->
                     val mark = when (c.id) { SEARCH -> Ic.Search; FAVORITES -> Ic.Star; RECENT, CONTINUE -> Ic.History; else -> null }
+                        ?: tv.kstream.app.kululu.Recommend.Icon.takeIf { c.id == tv.kstream.app.kululu.RECOMMENDED } // Kululu edition
                     if (mark != null) Icon(mark, null, Modifier.size(15.dp), tint = fg)
                     T(catLabel(c), 14, fg, if (i == selected) FontWeight.SemiBold else FontWeight.Normal, Modifier.weight(1f))
                     if (c.id in locked) Icon(Ic.Lock, null, Modifier.size(13.dp), tint = fg.copy(alpha = 0.6f))

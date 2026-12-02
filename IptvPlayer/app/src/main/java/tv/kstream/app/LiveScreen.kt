@@ -157,6 +157,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderStats(player)
     // A frozen decoder gets the channel reopened once; if it freezes again the viewer is told why
     DecoderWatchdog(player) { if (!reopen()) { player.stop(); failed = t("err_format") } }
+    // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio gets one: its picture stands still
+    tv.kstream.app.kululu.Screensaver.Playing(!radio && playId != 0 && failed == null)
 
     fun tune(cat: String, id: Int) {
         if (id != playId) {
