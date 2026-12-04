@@ -1,0 +1,122 @@
+package tv.kstream.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
+
+class LogicTest {
+    @Test fun hostIsNormalized() {
+        assertEquals("http://example.com:8080", normalizeHost("  example.com:8080/ "))
+        assertEquals("https://example.com", normalizeHost("https://example.com/get.php?username=user&password=pass"))
+        assertEquals("", normalizeHost("   "))
+    }
+
+    @Test fun countryMapsToLanguage() {
+        mapOf("TR" to "tr", "fr" to "fr", "AT" to "de", "IT" to "it", "BR" to "pt", "BE" to "nl",
+            "EG" to "ar", "MX" to "es", "CY" to "el", "KZ" to "ru", "US" to "en", "JP" to "en")
+            .forEach { (country, lang) -> assertEquals(country, lang, langForCountry(country)) }
+    }
+
+    @Test fun traceCountryIsParsed() {
+        assertEquals("TR", parseTraceLoc("fl=1f1\nip=1.2.3.4\nloc=TR\ntls=TLSv1.3"))
+        assertNull(parseTraceLoc("<html>blocked</html>"))
+    }
+
+    @Test fun everyLanguageHasEveryString() {
+        assertEquals(11, TRANSLATIONS.size)
+        val keys = TRANSLATIONS.getValue("en").keys
+        TRANSLATIONS.forEach { (lang, table) ->
+            assertEquals("keys of $lang", keys, table.keys)
+            table.forEach { (k, v) -> assert(v.isNotBlank()) { "$lang.$k is empty" } }
+        }
+    }
+
+    @Test fun searchIgnoresCaseAndAccents() {
+        assertEquals("teskilat", fold("Teşkilat"))
+        assertEquals("istanbul isiklari", fold("İSTANBUL IŞIKLARI"))
+        assertEquals("cocuk muzik", fold("Çocuk Müzik"))
+    }
+
+    @Test fun adultCategoriesAreRecognised() {
+        listOf("Adults", "XXX | ADULT", "Erotik", "18+ Movies", "+18", "Porno HD", "porn", "For Adults Only")
+            .forEach { assertTrue(it, isAdultCategory(it)) }
+        listOf("TURK ULUSAL", "Kids", "Documentary", "Sports 1080", "Action 2018").forEach { assertFalse(it, isAdultCategory(it)) }
+    }
+
+    @Test fun errorsMapToPlainMessages() {
+        assertEquals("err_no_internet", errorKey(UnknownHostException("x")))
+        assertEquals("err_timeout", errorKey(SocketTimeoutException()))
+        assertEquals("err_ssl", errorKey(SSLHandshakeException("x")))
+        assertEquals("err_denied", errorKey(HttpError(403)))
+        assertEquals("err_server", errorKey(HttpError(502)))
+        assertEquals("err_network", errorKey(java.io.IOException("x")))
+        assertEquals("err_expired", accountErrorKey("Expired"))
+        assertEquals("err_disabled", accountErrorKey("Banned"))
+        assertEquals("err_denied", playbackErrorKey(403, 2004, null))
+        assertEquals("err_stream_missing", playbackErrorKey(404, 2004, null))
+        assertEquals("err_stream_net", playbackErrorKey(null, 2001, null))
+        assertEquals("err_format", playbackErrorKey(null, 4003, null))
+    }
+
+    @Test fun categoriesFollowTheViewersOrderAndHiddenOnesAreLeftOut() {
+        val cats = listOf(Category("1", "News"), Category("2", "Sport"), Category("3", "Kids"), Category("4", "Music"))
+        fun ids(order: List<String>, hidden: Set<String> = emptySet()) = arrangeCategories(cats, order, hidden).map { it.id }
+        assertEquals(listOf("1", "2", "3", "4"), ids(emptyList()))
+        assertEquals(listOf("3", "1", "2", "4"), ids(listOf("3", "1")))          // unplaced ones keep the panel's order, after
+        assertEquals(listOf("3", "2", "4"), ids(listOf("3", "1"), setOf("1")))
+        assertEquals(listOf("2", "1", "3", "4"), ids(listOf("9", "2")))          // an id the panel no longer sends is ignored
+    }
+
+    @Test fun tmdbImagesAreAskedForAtTheWidthNeeded() {
+        assertEquals("https://image.tmdb.org/t/p/w342/abc.jpg", sized("https://image.tmdb.org/t/p/original/abc.jpg", 342))
+        assertEquals("https://image.tmdb.org/t/p/w342/abc.jpg", sized("https://image.tmdb.org/t/p/w400/abc.jpg", 342))
+        assertEquals("http://example.com/t/p/w400/abc.jpg", sized("http://example.com/t/p/w400/abc.jpg", 342)) // other hosts untouched
+        assertEquals("", sized("", 342))
+    }
+
+    @Test fun burstFiresOnlyWhenEventsComeCloseTogether() {
+        val close = Burst(4, 10_000)
+        assertEquals(listOf(false, false, false, true, false), listOf(0L, 1_000, 2_000, 3_000, 4_000).map { close.hit(it) })
+        val sparse = Burst(4, 10_000)
+        assertFalse(listOf(0L, 11_000, 22_000, 33_000, 44_000).any { sparse.hit(it) })
+    }
+
+    @Test fun archiveStartIsWrittenTheWayATimeshiftAddressTakesIt() {
+        assertEquals("2026-12-01:20-00", archiveStart("2026-12-01 20:00:00"))
+        assertEquals("2026-12-01:09-05", archiveStart("2026-12-01 09:05"))
+        assertEquals("", archiveStart("")) // no start from the server: no address can be built
+    }
+
+    @Test fun decoderIsStuckOnlyWhenItHoldsFramesAndThereIsDataToPlay() {
+        assertTrue(decoderStuck(playing = false, bufferingWithData = true, queued = 600, answered = 0)) // 4K film: spinner forever
+        assertTrue(decoderStuck(playing = true, bufferingWithData = false, queued = 615, answered = 5)) // sound on, picture frozen
+        assertFalse(decoderStuck(playing = false, bufferingWithData = false, queued = 600, answered = 0)) // waiting for the network
+        assertFalse(decoderStuck(playing = true, bufferingWithData = false, queued = 40, answered = 40)) // still picture, nothing held
+    }
+
+    /** The lock must hide adult items from every mixed list, not just from their own category. */
+    @Test fun lockHidesAdultItemsEverywhere() {
+        val cats = listOf(Category(ALL, ""), Category("1", "News"), Category("7", "Adults 18+"))
+        val items = listOf(Stream(1, "World News", categoryId = "1"), Stream(2, "Late Night One", categoryId = "7"), Stream(3, "Night Report", categoryId = "1"))
+        val sec = Repo.Section(cats, items, items.groupBy { it.categoryId } + (ALL to items))
+        assertEquals(setOf("7"), sec.adult)
+
+        fun ids(cat: String, locked: Boolean, query: String = "") = sec.list(cat, locked, query, setOf(1, 2), listOf(2, 3)).map { it.id }
+        assertEquals(listOf(1, 3), ids(ALL, true))
+        assertEquals(emptyList<Int>(), ids("7", true))
+        assertEquals(listOf(3), ids(SEARCH, true, "NIGHT"))
+        assertEquals(listOf(1), ids(FAVORITES, true))
+        assertEquals(listOf(3), ids(RECENT, true))
+
+        assertEquals(listOf(1, 2, 3), ids(ALL, false))
+        assertEquals(listOf(2), ids("7", false))
+        assertEquals(listOf(2, 3), ids(SEARCH, false, "night"))
+        assertEquals(listOf(2, 3), ids(RECENT, false))
+        assertEquals(emptyList<Int>(), ids(SEARCH, false, "  "))
+    }
+}
