@@ -28,11 +28,11 @@ fun accountErrorKey(status: String): String = when (status.lowercase()) {
  * True when the video decoder was handed frames, has not given them back, and playback has data to go on: a format the
  * decoder accepts but cannot decode. Seen with 4K 10-bit HEVC on a software decoder, which sat on a spinner forever, and
  * with a channel whose picture froze while its sound played on. A still picture with nothing queued is not stuck.
- * shortcut: a decoder that returns two frames per sample (deinterlacing) can hide a stall until [queued] catches up with
- * [answered]; compare in media time instead if that is ever seen.
+ * A decoder that returns two frames per sample (deinterlacing, the MediaTek Fire TV sticks) answers more than was queued,
+ * so the counts alone never showed its stalls: [heldUs], the video it took in and has not given back in media time, does.
  */
-fun decoderStuck(playing: Boolean, bufferingWithData: Boolean, queued: Int, answered: Int): Boolean =
-    (playing || bufferingWithData) && queued > answered
+fun decoderStuck(playing: Boolean, bufferingWithData: Boolean, queued: Int, answered: Int, heldUs: Long = 0): Boolean =
+    (playing || bufferingWithData) && (queued > answered || heldUs > 100_000)
 
 /** Counts events and answers true when [n] of them fall within [windowMs]; the count then starts again. */
 class Burst(private val n: Int, private val windowMs: Long) {

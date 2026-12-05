@@ -70,6 +70,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.VideoRescue // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
 
@@ -88,8 +89,10 @@ fun playbackErrorText(e: PlaybackException, archive: Boolean = false): String {
     return t(if (archive && status != null) "err_no_archive" else playbackErrorKey(status, e.errorCode, e.cause))
 }
 
-/** One player setup for live TV, radio, movies and episodes. */
-fun buildPlayer(ctx: Context): ExoPlayer {
+private val factories = java.util.WeakHashMap<ExoPlayer, Renderers>() // main thread only
+
+/** One player setup for live TV, radio, movies and episodes. [rescue]: the live player, whose H.264 decoder [VideoRescue] may move to software. */
+fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
     val http = DefaultHttpDataSource.Factory()
         .setUserAgent(USER_AGENT)
         .setAllowCrossProtocolRedirects(true) // panels redirect to load balancers, sometimes http -> https
@@ -98,6 +101,7 @@ fun buildPlayer(ctx: Context): ExoPlayer {
     // EXTENSION_RENDERER_MODE_ON: device decoders (and AC3/DTS passthrough) first, bundled FFmpeg when the
     // device has none. This is what makes MP2, AC3, E-AC3 and DTS audio play on sticks that lack those codecs.
     val renderers = Renderers(ctx)
+    renderers
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
         // The Android emulator's own H.264 decoder ("goldfish") locks up on field-coded 1080i broadcasts, so for H.264 it
@@ -105,7 +109,11 @@ fun buildPlayer(ctx: Context): ExoPlayer {
         // Real devices have no such decoders; there this changes nothing.
         .setMediaCodecSelector { mime, secure, tunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-            if (mime == MimeTypes.VIDEO_H264) decoders.sortedBy { it.name.contains("goldfish") } else decoders
+            when {
+                mime != MimeTypes.VIDEO_H264 -> decoders
+                rescue && VideoRescue.software -> decoders.sortedBy { !it.softwareOnly } // Kululu edition: software first
+                else -> decoders.sortedBy { it.name.contains("goldfish") }
+            }
         }
     return ExoPlayer.Builder(ctx, renderers)
         // TS extractor flags stay at their defaults: FLAG_DETECT_ACCESS_UNITS was tried on multi-slice 1080i broadcasts
@@ -121,6 +129,7 @@ fun buildPlayer(ctx: Context): ExoPlayer {
         )
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .build().apply {
+            factories[this] = renderers
             PlaybackMeasure.attach(this, http) // Kululu edition: playback measurements for the support desk
             // debug builds log which decoder each stream ends up on (adb logcat -s EventLogger)
             if (BuildConfig.DEBUG) addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger())
@@ -137,6 +146,9 @@ fun buildPlayer(ctx: Context): ExoPlayer {
  * stutter. Here the renderer also counts as ready while the decoder still holds video it has not given back.
  */
 private class Renderers(ctx: Context) : DefaultRenderersFactory(ctx) {
+    /** Video the decoder has taken in and not given back, in media time. Written on the playback thread, read by [DecoderWatchdog]. */
+    @Volatile var heldUs = 0L
+
     override fun buildVideoRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
         eventHandler: Handler, eventListener: VideoRendererEventListener, allowedVideoJoiningTimeMs: Long, out: ArrayList<Renderer>,
@@ -161,8 +173,10 @@ private class Renderers(ctx: Context) : DefaultRenderersFactory(ctx) {
 
             override fun isReady(): Boolean {
                 val queuedUs = largestQueuedPresentationTimeUs
+                val held = if (lastOutUs != C.TIME_UNSET && queuedUs != C.TIME_UNSET) queuedUs - lastOutUs else 0L
+                heldUs = held
                 // Half a second of video still inside the decoder is far more than frame reordering can account for
-                return super.isReady() || (lastOutUs != C.TIME_UNSET && queuedUs != C.TIME_UNSET && queuedUs - lastOutUs > 500_000)
+                return super.isReady() || held > 500_000
             }
         }
     }
@@ -255,6 +269,7 @@ fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
             val stuck = c != null && player.playWhenReady && c.renderedOutputBufferCount == shown && decoderStuck(
                 player.isPlaying, player.playbackState == Player.STATE_BUFFERING && player.totalBufferedDuration >= 3_000,
                 c.queuedInputBufferCount, c.renderedOutputBufferCount + c.droppedBufferCount + c.skippedOutputBufferCount,
+                factories[player]?.heldUs ?: 0,
             )
             shown = c?.renderedOutputBufferCount ?: -1
             flat = if (stuck) flat + 1 else 0
