@@ -39,8 +39,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.AppLog // Kululu edition
+import tv.kstream.app.kululu.VideoRescue // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 
 private val PreviewW = 360.dp
@@ -101,7 +104,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     val searchReq = remember { FocusRequester() }
     val noReq = remember { FocusRequester() }
 
-    val player = remember { buildPlayer(ctx) }
+    val player = remember { buildPlayer(ctx, rescue = true) }
     var buffering by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
     // Kululu edition: this portal's radio stations carry a picture (a fireplace film), shown like a channel's. Without a
@@ -124,10 +127,23 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         return true
     }
 
+    /** Kululu edition: the picture froze or the video decoder failed, see [VideoRescue]. False when nothing is left to try. */
+    fun rescue(why: String): Boolean {
+        val step = VideoRescue.next(SystemClock.elapsedRealtime())
+        AppLog.line("Player", "picture trouble: $why -> $step")
+        VideoRescue.report(ctx, step)
+        return step != VideoRescue.Step.GIVE_UP
+    }
+
     DisposableEffect(Unit) {
         // A stream that arrives with holes shows up as audio timestamp jumps, several a second. Seen for minutes on one
         // connection of beIN SPORTS 2 HD and gone after tuning again, so the channel is reopened instead of left broken.
         player.addAnalyticsListener(object : AnalyticsListener {
+            // Kululu edition: which decoder a channel ends up on, for the reports of a stick nobody can attach to
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                AppLog.line("Player", "video decoder $decoderName")
+            }
+
             override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
                 if (PlaybackMeasure.audioBurst(player, gaps.hit(SystemClock.elapsedRealtime()))) reopen() // Kululu edition: audioBurst hands the answer through
             }
@@ -143,8 +159,11 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
             override fun onTracksChanged(tracks: Tracks) { hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Kululu edition: a failed video decoder is picture trouble; the retry below starts the decoder VideoRescue chose
+                val decoder = error.cause as? MediaCodecVideoDecoderException
+                val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}")
                 // Kululu edition: PlaybackMeasure.fatal hands the text through
-                if (retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
+                if (!lost && retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
             }
         })
         onDispose { player.release() }
@@ -153,6 +172,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         if (playId == 0) return@LaunchedEffect
         retries[0] = 0
         reopened[0] = 0L
+        VideoRescue.tuned() // Kululu edition
         failed = null
         if (BuildConfig.DEBUG) android.util.Log.d("Kstream", "play ${sec.byId[playId]?.name}")
         PlaybackMeasure.begin(player, radio, playId, sec.byId[playId]?.name) // Kululu edition
@@ -166,8 +186,11 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     }
     PlayerLifecycle(player, live = true)
     DecoderStats(player)
-    // A frozen decoder gets the channel reopened once; if it freezes again the viewer is told why
-    DecoderWatchdog(player) { if (!reopen()) { player.stop(); failed = PlaybackMeasure.fatal(player, t("err_format")) } } // Kululu edition: fatal
+    // A frozen decoder gets the channel reopened, then the software decoder (VideoRescue); if that freezes too the viewer is told why
+    DecoderWatchdog(player) { // Kululu edition: rescue, fatal
+        player.stop()
+        if (rescue("no frame for 8 s")) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+    }
     // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio without a picture gets one: its logo stands still
     tv.kstream.app.kululu.Screensaver.Playing(picture && playId != 0 && failed == null)
 

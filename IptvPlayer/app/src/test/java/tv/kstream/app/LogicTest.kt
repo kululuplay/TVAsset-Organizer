@@ -97,6 +97,9 @@ class LogicTest {
         assertTrue(decoderStuck(playing = true, bufferingWithData = false, queued = 615, answered = 5)) // sound on, picture frozen
         assertFalse(decoderStuck(playing = false, bufferingWithData = false, queued = 600, answered = 0)) // waiting for the network
         assertFalse(decoderStuck(playing = true, bufferingWithData = false, queued = 40, answered = 40)) // still picture, nothing held
+        // a deinterlacing decoder: two frames out per sample in, frozen with a quarter second of video inside
+        assertTrue(decoderStuck(playing = true, bufferingWithData = false, queued = 1660, answered = 3319, heldUs = 240_000))
+        assertFalse(decoderStuck(playing = true, bufferingWithData = false, queued = 1660, answered = 3319, heldUs = 0))
     }
 
     /** The lock must hide adult items from every mixed list, not just from their own category. */

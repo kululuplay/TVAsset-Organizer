@@ -338,8 +338,30 @@
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="build.gradle.kts"
-            line="95"
+            line="99"
             column="24"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {"
+        errorLine2="                         ~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="143"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {"
+        errorLine2="                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="143"
+            column="63"/>
     </issue>
 
     <issue
@@ -349,7 +371,7 @@
         errorLine2="                         ~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="124"
+            line="147"
             column="26"/>
     </issue>
 
@@ -360,8 +382,63 @@
         errorLine2="                                                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="124"
+            line="147"
             column="54"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val decoder = error.cause as? MediaCodecVideoDecoderException"
+        errorLine2="                    ~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="163"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val decoder = error.cause as? MediaCodecVideoDecoderException"
+        errorLine2="                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="163"
+            column="47"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine2="                                                                                                  ~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="164"
+            column="99"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine2="                                                                                                             ~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="164"
+            column="110"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine2="                                                                                                                             ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="164"
+            column="126"/>
     </issue>
 
     <issue
@@ -512,7 +589,7 @@
         errorLine2="                             ~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/kululu/Migration.kt"
-            line="51"
+            line="52"
             column="30"/>
     </issue>
 
@@ -523,7 +600,7 @@
         errorLine2="            ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="36"
+            line="37"
             column="13"/>
     </issue>
 
@@ -534,7 +611,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="46"
+            line="47"
             column="18"/>
     </issue>
 
@@ -545,7 +622,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="50"
+            line="51"
             column="18"/>
     </issue>
 
@@ -556,7 +633,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="55"
+            line="56"
             column="18"/>
     </issue>
 
@@ -567,7 +644,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="60"
+            line="61"
             column="18"/>
     </issue>
 
@@ -578,7 +655,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="65"
+            line="66"
             column="18"/>
     </issue>
 
@@ -589,7 +666,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="70"
+            line="71"
             column="18"/>
     </issue>
 
@@ -600,7 +677,7 @@
         errorLine2="                 ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="74"
+            line="75"
             column="18"/>
     </issue>
 
@@ -611,7 +688,7 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="85"
+            line="100"
             column="9"/>
     </issue>
 
@@ -622,7 +699,7 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="91"
+            line="106"
             column="9"/>
     </issue>
 
@@ -633,7 +710,7 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="100"
+            line="115"
             column="9"/>
     </issue>
 
@@ -644,7 +721,7 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="109"
+            line="124"
             column="9"/>
     </issue>
 
@@ -655,7 +732,7 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="146"
+            line="161"
             column="9"/>
     </issue>
 
@@ -666,7 +743,18 @@
         errorLine2="        ~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/Store.kt"
-            line="166"
+            line="181"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        prefs.edit().putBoolean(key, true).apply()"
+        errorLine2="        ~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/kululu/VideoRescue.kt"
+            line="59"
             column="9"/>
     </issue>
 
