@@ -130,8 +130,9 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
 
     /** Kululu edition: the picture froze or the video decoder failed, see [VideoRescue]. False when nothing is left to try. */
     fun rescue(why: String): Boolean {
-        val step = VideoRescue.next(SystemClock.elapsedRealtime())
-        AppLog.line("Player", "picture trouble: $why -> $step")
+        val lines = player.videoFormat?.height ?: 0
+        val step = VideoRescue.next(SystemClock.elapsedRealtime(), lines = lines)
+        AppLog.line("Player", "picture trouble: $why at $lines lines -> $step")
         VideoRescue.report(ctx, step)
         return step != VideoRescue.Step.GIVE_UP
     }
@@ -195,6 +196,23 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderWatchdog(player) { // Kululu edition: rescue, fatal
         player.stop()
         if (rescue("no frame for 8 s")) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+    }
+    // Kululu edition: a software decoder that cannot keep up shows a few frames a second (1080 lines at 30 and 60 frames on
+    // a Fire TV Stick 4K Max: 7 a second, 2.0.1). Ten such seconds hand the channel back to the hardware decoder.
+    LaunchedEffect(player) {
+        var shown = 0; var dropped = 0
+        while (true) {
+            delay(10_000)
+            val c = player.videoDecoderCounters?.also { it.ensureUpdated() } ?: continue
+            val lines = player.videoFormat?.height ?: 0
+            val slow = decoderSlow(c.renderedOutputBufferCount - shown, c.droppedBufferCount - dropped)
+            shown = c.renderedOutputBufferCount; dropped = c.droppedBufferCount // a new decoder counts from zero: one window lost
+            if (slow && VideoRescue.softwareFor(lines)) {
+                VideoRescue.slow(lines)
+                AppLog.line("Player", "software decoder too slow at $lines lines -> hardware")
+                player.stop(); player.prepare(); player.play()
+            }
+        }
     }
     // Kululu edition: a device decoder call that never returns blocks the player for good. Up to 2.0.1 that was a loading
     // circle on every channel with no end; now the viewer is told what helps.
