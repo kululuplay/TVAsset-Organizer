@@ -46,22 +46,23 @@ object VideoRescue {
     }
 
     /**
-     * One automatic report per installed version when the hardware decoder is given up: the log then holds what the decoder
-     * said, from a device nobody can attach a cable to.
+     * One automatic report per installed version when the hardware decoder is given up, and one when the player's thread
+     * hangs ([hung]): the log then holds what the decoder said, from a device nobody can attach a cable to.
      * shortcut: a failed upload is not tried again; the playback measurements still show the switch.
      */
-    fun report(context: Context, step: Step) {
+    fun report(context: Context, step: Step, hung: Boolean = false) {
         if (step == Step.REOPEN) return
         val app = context.applicationContext
         val prefs = app.getSharedPreferences("video_rescue", Context.MODE_PRIVATE)
-        val key = "reported_${BuildConfig.VERSION_CODE}"
+        val key = (if (hung) "hung_" else "reported_") + BuildConfig.VERSION_CODE
+        val what = if (hung) "oynatıcı yanıt vermiyor" else "görüntü dondu, $step"
         if (prefs.getBoolean(key, false)) return
         prefs.edit().putBoolean(key, true).apply()
         Thread {
             runCatching {
                 runBlocking {
                     SupportClient.uploadDiagnostic(
-                        app, "Otomatik rapor: görüntü dondu, $step (${Build.MODEL})", AppLog.recentText(), mapOf("engine" to "media3"),
+                        app, "Otomatik rapor: $what (${Build.MODEL})", AppLog.recentText(), mapOf("engine" to "media3"),
                     )
                 }
             }

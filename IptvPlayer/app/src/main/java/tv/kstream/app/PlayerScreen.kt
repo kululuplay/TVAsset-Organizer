@@ -70,6 +70,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.AppLog // Kululu edition
 import tv.kstream.app.kululu.VideoRescue // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
@@ -278,6 +279,32 @@ fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
     }
 }
 
+/**
+ * Kululu edition: tells the caller when the player's own thread has not answered for 10 s, and when it answers again.
+ * A device decoder call that never returns blocks that thread: no channel and no film opens any more, with no error and
+ * no end (Fire TV Stick AFTSS, 5 Dec 2026; restarting the app did not help, the decoder hangs in the system).
+ * [onChange] gets where the thread stands on the way in, null on the way out. Seconds are counted, not the clock, so a
+ * device that slept is not taken for a hung player.
+ */
+@Composable
+fun HungWatch(player: ExoPlayer, onChange: (stack: String?) -> Unit) {
+    LaunchedEffect(player) {
+        val answers = java.util.concurrent.atomic.AtomicInteger()
+        var seen = 0; var missed = 0
+        while (true) {
+            player.createMessage { _, _ -> answers.incrementAndGet() }.send() // runs on the player's thread
+            delay(1000)
+            val now = answers.get()
+            val was = missed >= 10
+            missed = if (now == seen) missed + 1 else 0
+            seen = now
+            if ((missed >= 10) != was) {
+                onChange(if (was) null else player.playbackLooper.thread.stackTrace.take(12).joinToString(" < ") { "${it.className}.${it.methodName}" })
+            }
+        }
+    }
+}
+
 /** "progressive" or "interlaced" from the H.264 SPS (frame_mbs_only_flag); empty for other codecs. */
 private fun scanType(f: Format?): String {
     val sps = f?.takeIf { it.sampleMimeType == MimeTypes.VIDEO_H264 }?.initializationData?.firstOrNull() ?: return ""
@@ -427,6 +454,12 @@ fun PlayerScreen(req: PlayRequest) {
         player.stop()
         if (reopened[0] == 0L || now - reopened[0] > 60_000) { reopened[0] = now; player.prepare() }
         else { error = PlaybackMeasure.fatal(player, t("err_format")); controls = true } // Kululu edition: fatal
+    }
+    HungWatch(player) { stack -> // Kululu edition: say what helps instead of loading for ever
+        if (stack == null) return@HungWatch
+        AppLog.line("Player", "film: player thread hung at $stack")
+        VideoRescue.report(ctx, VideoRescue.Step.GIVE_UP, hung = true)
+        error = PlaybackMeasure.fatal(player, t("err_device_restart")); controls = true
     }
     BackHandler {
         when {

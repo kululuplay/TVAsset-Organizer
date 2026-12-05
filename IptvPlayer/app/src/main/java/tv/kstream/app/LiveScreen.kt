@@ -107,6 +107,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     val player = remember { buildPlayer(ctx, rescue = true) }
     var buffering by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
+    var hung by remember { mutableStateOf(false) }             // Kululu edition: the player's thread does not answer (HungWatch)
     // Kululu edition: this portal's radio stations carry a picture (a fireplace film), shown like a channel's. Without a
     // surface the decoder watchdog below took the undrawn frames for a frozen decoder and stopped every station after 16 s.
     var hasVideo by remember { mutableStateOf(false) }
@@ -159,6 +160,9 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
             override fun onTracksChanged(tracks: Tracks) { hasVideo = tracks.isTypeSelected(C.TRACK_TYPE_VIDEO) }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Kululu edition: what failed, for the reports; no address, only the code and the innermost cause
+                AppLog.line("Player", "error ${error.errorCodeName} ${generateSequence<Throwable>(error) { it.cause }.last().javaClass.name}")
+                if (hung) return // a hung player times out on every command: the restart text stays
                 // Kululu edition: a failed video decoder is picture trouble; the retry below starts the decoder VideoRescue chose
                 val decoder = error.cause as? MediaCodecVideoDecoderException
                 val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}")
@@ -173,7 +177,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         retries[0] = 0
         reopened[0] = 0L
         VideoRescue.tuned() // Kululu edition
-        failed = null
+        AppLog.line("Player", "tune $playId") // Kululu edition
+        failed = if (hung) t("err_device_restart") else null // Kululu edition: a hung player opens nothing
         if (BuildConfig.DEBUG) android.util.Log.d("Kstream", "play ${sec.byId[playId]?.name}")
         PlaybackMeasure.begin(player, radio, playId, sec.byId[playId]?.name) // Kululu edition
         // stop() releases the video decoder. Without it the decoder is reused for the next channel, and Amlogic
@@ -190,6 +195,17 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderWatchdog(player) { // Kululu edition: rescue, fatal
         player.stop()
         if (rescue("no frame for 8 s")) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+    }
+    // Kululu edition: a device decoder call that never returns blocks the player for good. Up to 2.0.1 that was a loading
+    // circle on every channel with no end; now the viewer is told what helps.
+    // shortcut: no second player on the software decoder is tried, on Android 9 that decoder lives in the same system
+    // service; try it if the automatic reports show the hang on newer devices.
+    HungWatch(player) { stack ->
+        hung = stack != null
+        if (stack == null) { AppLog.line("Player", "player thread answers again"); return@HungWatch }
+        AppLog.line("Player", "picture trouble: player thread hung at $stack")
+        VideoRescue.report(ctx, VideoRescue.Step.GIVE_UP, hung = true)
+        failed = PlaybackMeasure.fatal(player, t("err_device_restart"))
     }
     // Kululu edition: no screensaver over a channel that plays, full screen or in the preview. Radio without a picture gets one: its logo stands still
     tv.kstream.app.kululu.Screensaver.Playing(picture && playId != 0 && failed == null)
