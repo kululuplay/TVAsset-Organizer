@@ -38,6 +38,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import kotlinx.coroutines.delay
@@ -129,8 +130,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     }
 
     /** Kululu edition: the picture froze or the video decoder failed, see [VideoRescue]. False when nothing is left to try. */
-    fun rescue(why: String): Boolean {
-        val lines = player.videoFormat?.height ?: 0
+    fun rescue(why: String, lines: Int = player.videoFormat?.height ?: 0): Boolean {
         val step = VideoRescue.next(SystemClock.elapsedRealtime(), lines = lines)
         AppLog.line("Player", "picture trouble: $why at $lines lines -> $step")
         VideoRescue.report(ctx, step)
@@ -166,7 +166,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 if (hung) return // a hung player times out on every command: the restart text stays
                 // Kululu edition: a failed video decoder is picture trouble; the retry below starts the decoder VideoRescue chose
                 val decoder = error.cause as? MediaCodecVideoDecoderException
-                val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}")
+                // the player has dropped its video format by now (2.0.2 logged 0 lines): the failed renderer's format has the height
+                val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}", (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)
                 // Kululu edition: PlaybackMeasure.fatal hands the text through
                 if (!lost && retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
             }
@@ -194,8 +195,9 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderStats(player)
     // A frozen decoder gets the channel reopened, then the software decoder (VideoRescue); if that freezes too the viewer is told why
     DecoderWatchdog(player) { // Kululu edition: rescue, fatal
+        val lines = player.videoFormat?.height ?: 0 // before stop(), which drops the format
         player.stop()
-        if (rescue("no frame for 8 s")) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+        if (rescue("no frame for 8 s", lines)) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
     }
     // Kululu edition: a software decoder that cannot keep up shows a few frames a second (1080 lines at 30 and 60 frames on
     // a Fire TV Stick 4K Max: 7 a second, 2.0.1). Ten such seconds hand the channel back to the hardware decoder.

@@ -18,7 +18,18 @@ import tv.kstream.app.BuildConfig
  * dropped frame, and showed 7 of 30 and of 60 frames a second at 1080 lines. So it is measured: a software decoder that
  * drops more than it shows ([slow]) hands that picture size back to the hardware decoder, which is then reopened at each
  * trouble.
- * shortcut: the cause inside the hardware decoder is not known; once a report from such a stick names it, fix that instead.
+ *
+ * 2.0.2 in the field (6 Dec 2026, DAZN and beIN match evenings): on those sticks the software decoder failed too
+ * (IllegalStateException within 10-20 s at 1080 lines), and a decoder error arrives after the player has dropped its
+ * video format, so its height was read as 0 and the hardware decoder of a "too slow" picture counted as software in
+ * use: the second trouble within a minute ended the channel with the unsupported-format text (46 hours of live TV on 21
+ * such sticks: 44 sessions ended in an error text, on 13 sticks). A reopen brings the picture back, the text does not, so
+ * those sticks never give up: a software decoder in trouble again within a minute hands that picture size to the
+ * hardware decoder instead.
+ * The same sticks played 1080 lines on the hardware decoder for 7 hours that day without one error in app 1.6.5, which
+ * reads live TS with media3 1.11.1 and FLAG_DETECT_ACCESS_UNITS | FLAG_ALLOW_NON_IDR_KEYFRAMES.
+ * shortcut: the cause inside the hardware decoder is not known; the next step is to feed it as 1.6.5 does (see
+ * buildPlayer), tested on such a stick.
  */
 object VideoRescue {
     enum class Step { REOPEN, SOFTWARE, GIVE_UP }
@@ -48,7 +59,7 @@ object VideoRescue {
 
     /**
      * [nowMs] on a clock that never jumps, [lines] the height of the picture (0: not known). GIVE_UP: the software decoder was
-     * in use and froze again within a minute. A picture the software decoder is too slow for gets a fresh hardware decoder:
+     * in use and froze again within a minute; never on the freezing sticks. A picture the software decoder is too slow for gets a fresh hardware decoder:
      * on the freezing sticks every time, a short freeze now and then beats no picture; elsewhere GIVE_UP at the second
      * trouble within a minute, as before 2.0.1.
      */
@@ -58,6 +69,7 @@ object VideoRescue {
         lastAt = nowMs
         return when {
             lines >= slowFrom -> if (model in FREEZING || since >= 60_000) Step.REOPEN else Step.GIVE_UP
+            software && model in FREEZING -> { if (since < 60_000) slow(lines); Step.REOPEN }
             software -> if (since < 60_000) Step.GIVE_UP else Step.REOPEN
             model in FREEZING || since < 600_000 -> { software = true; Step.SOFTWARE }
             else -> Step.REOPEN

@@ -49,13 +49,23 @@ class VideoRescueTest {
         assertEquals(Step.GIVE_UP, VideoRescue.next(110 * min + 20_000, "Other", 1080))
     }
 
+    @Test fun aFreezingStickWhoseSoftwareDecoderFailsTooGoesBackToHardwareAndNeverGivesUp() {
+        // 6 Dec 2026, DAZN 1 HD on a Fire TV Stick 4K Max: hardware decoder error, software decoder error 15 s later
+        assertEquals(Step.SOFTWARE, VideoRescue.next(100 * min, "AFTKRT", 1080))
+        assertEquals(Step.REOPEN, VideoRescue.next(100 * min + 15_000, "AFTKRT", 1080))
+        assertFalse(VideoRescue.softwareFor(1080)) // that picture size goes back to the hardware decoder
+        assertTrue(VideoRescue.softwareFor(720))
+        assertEquals(Step.REOPEN, VideoRescue.next(100 * min + 40_000, "AFTKRT", 1080))
+        assertEquals(Step.REOPEN, VideoRescue.next(100 * min + 50_000, "AFTKRT", 0)) // height not known: still reopened
+    }
+
     @Test fun aFreezingStickMovesToSoftwareAtOnceAndStaysThere() {
         try {
             assertEquals(Step.SOFTWARE, VideoRescue.next(100 * min, "AFTKRT"))
             VideoRescue.tuned("AFTKRT") // zapping does not bring the hardware decoder back
             assertTrue(VideoRescue.software)
             assertEquals(Step.REOPEN, VideoRescue.next(105 * min, "AFTKRT")) // trouble on software, a while later: reopen
-            assertEquals(Step.GIVE_UP, VideoRescue.next(105 * min + 20_000, "AFTKRT"))
+            assertEquals(Step.REOPEN, VideoRescue.next(105 * min + 20_000, "AFTKRT")) // never given up on such a stick
         } finally {
             VideoRescue.forget()
         }
