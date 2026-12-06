@@ -359,12 +359,12 @@
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="        val lines = player.videoFormat?.height ?: 0"
-        errorLine2="                           ~~~~~~~~~~~">
+        errorLine1="    fun rescue(why: String, lines: Int = player.videoFormat?.height ?: 0): Boolean {"
+        errorLine2="                                                ~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
             line="133"
-            column="28"/>
+            column="49"/>
     </issue>
 
     <issue
@@ -436,34 +436,45 @@
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;, (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)"
         errorLine2="                                                                                                  ~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="169"
+            line="170"
             column="99"/>
     </issue>
 
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;, (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)"
         errorLine2="                                                                                                             ~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="169"
+            line="170"
             column="110"/>
     </issue>
 
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
-        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;)"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;, (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)"
         errorLine2="                                                                                                                             ~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="169"
+            line="170"
             column="126"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="                val lost = decoder != null &amp;&amp; !rescue(&quot;decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}&quot;, (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)"
+        errorLine2="                                                                                                                                                                                                                         ~~~~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="170"
+            column="218"/>
     </issue>
 
     <issue
@@ -473,7 +484,7 @@
         errorLine2="                ~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="206"
+            line="207"
             column="17"/>
     </issue>
 
@@ -484,7 +495,7 @@
         errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="206"
+            line="207"
             column="28"/>
     </issue>
 
@@ -495,7 +506,7 @@
         errorLine2="                                                           ~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="206"
+            line="207"
             column="60"/>
     </issue>
 
@@ -506,7 +517,7 @@
         errorLine2="                               ~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="207"
+            line="208"
             column="32"/>
     </issue>
 
@@ -517,7 +528,7 @@
         errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="208"
+            line="209"
             column="38"/>
     </issue>
 
@@ -528,7 +539,7 @@
         errorLine2="                                                                          ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="208"
+            line="209"
             column="75"/>
     </issue>
 
@@ -539,7 +550,7 @@
         errorLine2="            ~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="13"/>
     </issue>
 
@@ -550,7 +561,7 @@
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="23"/>
     </issue>
 
@@ -561,7 +572,7 @@
         errorLine2="                                                 ~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="50"/>
     </issue>
 
@@ -572,7 +583,7 @@
         errorLine2="                                                             ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="62"/>
     </issue>
 
@@ -889,7 +900,7 @@
         errorLine2="        ~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/kululu/VideoRescue.kt"
-            line="79"
+            line="91"
             column="9"/>
     </issue>
 

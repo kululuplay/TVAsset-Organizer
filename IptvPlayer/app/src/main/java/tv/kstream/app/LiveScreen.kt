@@ -38,6 +38,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import kotlinx.coroutines.delay
@@ -129,8 +130,7 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     }
 
     /** Kululu edition: the picture froze or the video decoder failed, see [VideoRescue]. False when nothing is left to try. */
-    fun rescue(why: String): Boolean {
-        val lines = player.videoFormat?.height ?: 0
+    fun rescue(why: String, lines: Int = player.videoFormat?.height ?: 0): Boolean {
         val step = VideoRescue.next(SystemClock.elapsedRealtime(), lines = lines)
         AppLog.line("Player", "picture trouble: $why at $lines lines -> $step")
         VideoRescue.report(ctx, step)
@@ -166,7 +166,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 if (hung) return // a hung player times out on every command: the restart text stays
                 // Kululu edition: a failed video decoder is picture trouble; the retry below starts the decoder VideoRescue chose
                 val decoder = error.cause as? MediaCodecVideoDecoderException
-                val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}")
+                // the player has dropped its video format by now (2.0.2 logged 0 lines): the failed renderer's format has the height
+                val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}", (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)
                 // Kululu edition: PlaybackMeasure.fatal hands the text through
                 if (!lost && retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
             }
