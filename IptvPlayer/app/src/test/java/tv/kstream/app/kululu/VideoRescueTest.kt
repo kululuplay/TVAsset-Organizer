@@ -10,7 +10,7 @@ import tv.kstream.app.kululu.VideoRescue.Step
 class VideoRescueTest {
     private val min = 60_000L
 
-    @Before fun clean() = VideoRescue.tuned("Other")
+    @Before fun clean() = VideoRescue.forget()
 
     @Test fun anOrdinaryDeviceReopensFirstThenTriesSoftwareThenGivesUp() {
         assertEquals(Step.REOPEN, VideoRescue.next(100 * min, "Other"))
@@ -35,6 +35,20 @@ class VideoRescueTest {
         assertEquals(Step.REOPEN, VideoRescue.next(102 * min, "Other"))
     }
 
+    @Test fun aPictureTheSoftwareDecoderIsTooSlowForGoesBackToHardware() {
+        assertEquals(Step.SOFTWARE, VideoRescue.next(100 * min, "AFTKRT", 1080))
+        assertTrue(VideoRescue.softwareFor(1080))
+        VideoRescue.slow(1080) // more frames dropped than shown
+        assertFalse(VideoRescue.softwareFor(1080))
+        assertTrue(VideoRescue.softwareFor(720)) // smaller pictures stay on software
+        // the hardware decoder freezes again and again: reopened every time on such a stick, never given up
+        assertEquals(Step.REOPEN, VideoRescue.next(101 * min, "AFTKRT", 1080))
+        assertEquals(Step.REOPEN, VideoRescue.next(101 * min + 9_000, "AFTKRT", 1080))
+        // any other device: reopened once, the second trouble within a minute ends it
+        assertEquals(Step.REOPEN, VideoRescue.next(110 * min, "Other", 1080))
+        assertEquals(Step.GIVE_UP, VideoRescue.next(110 * min + 20_000, "Other", 1080))
+    }
+
     @Test fun aFreezingStickMovesToSoftwareAtOnceAndStaysThere() {
         try {
             assertEquals(Step.SOFTWARE, VideoRescue.next(100 * min, "AFTKRT"))
@@ -43,7 +57,7 @@ class VideoRescueTest {
             assertEquals(Step.REOPEN, VideoRescue.next(105 * min, "AFTKRT")) // trouble on software, a while later: reopen
             assertEquals(Step.GIVE_UP, VideoRescue.next(105 * min + 20_000, "AFTKRT"))
         } finally {
-            VideoRescue.tuned("Other")
+            VideoRescue.forget()
         }
     }
 }

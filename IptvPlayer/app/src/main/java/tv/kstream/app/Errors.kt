@@ -31,6 +31,9 @@ fun accountErrorKey(status: String): String = when (status.lowercase()) {
  * A decoder that returns two frames per sample (deinterlacing, the MediaTek Fire TV sticks) answers more than was queued,
  * so the counts alone never showed its stalls: [heldUs], the video it took in and has not given back in media time, does.
  */
+/** Ten seconds of a decoder that cannot keep up: it dropped more frames than it showed. A few late frames at a start do not count. */
+fun decoderSlow(shown: Int, dropped: Int): Boolean = dropped > 25 && dropped > shown
+
 fun decoderStuck(playing: Boolean, bufferingWithData: Boolean, queued: Int, answered: Int, heldUs: Long = 0): Boolean =
     (playing || bufferingWithData) && (queued > answered || heldUs > 100_000)
 

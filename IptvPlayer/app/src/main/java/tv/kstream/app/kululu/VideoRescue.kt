@@ -13,6 +13,11 @@ import tv.kstream.app.BuildConfig
  * all other devices in 170 hours). The old app moved such a device to its second player. This one has none, so H.264 moves
  * to the platform's software decoder instead: on those sticks at the first trouble and until the app is closed, elsewhere
  * on the second trouble within ten minutes and for that channel only.
+ *
+ * 2.0.1 in the field (5-6 Dec 2026): on such a stick the software decoder played 720 lines for three hours without a
+ * dropped frame, and showed 7 of 30 and of 60 frames a second at 1080 lines. So it is measured: a software decoder that
+ * drops more than it shows ([slow]) hands that picture size back to the hardware decoder, which is then reopened at each
+ * trouble.
  * shortcut: the cause inside the hardware decoder is not known; once a report from such a stick names it, fix that instead.
  */
 object VideoRescue {
@@ -20,10 +25,18 @@ object VideoRescue {
 
     private val FREEZING = setOf("AFTKA", "AFTKM", "AFTKRT", "AFTMA08C15")
 
-    /** Read by the decoder choice of the live player (buildPlayer). */
     @Volatile var software = false
         private set
+    @Volatile private var slowFrom = Int.MAX_VALUE // pictures this tall or taller were too much for the software decoder
     private var lastAt = 0L // time of the previous trouble, 0 for none
+
+    /** The decoder choice of the live player (PlayerScreen.kt): software first for a picture [lines] high? */
+    fun softwareFor(lines: Int): Boolean = software && lines < slowFrom
+
+    /** The software decoder could not keep up at [lines]: until the app is closed it gets no picture this tall again. */
+    fun slow(lines: Int) { if (lines > 0) slowFrom = minOf(slowFrom, lines) }
+
+    internal fun forget() { software = false; slowFrom = Int.MAX_VALUE; lastAt = 0L } // tests
 
     /** A channel was tuned: each one gets its own tries, except on the sticks where the trouble is the device's. */
     @Synchronized
@@ -33,12 +46,18 @@ object VideoRescue {
         lastAt = 0L
     }
 
-    /** [nowMs] on a clock that never jumps. GIVE_UP: the software decoder was in use and froze again within a minute. */
+    /**
+     * [nowMs] on a clock that never jumps, [lines] the height of the picture (0: not known). GIVE_UP: the software decoder was
+     * in use and froze again within a minute. A picture the software decoder is too slow for gets a fresh hardware decoder:
+     * on the freezing sticks every time, a short freeze now and then beats no picture; elsewhere GIVE_UP at the second
+     * trouble within a minute, as before 2.0.1.
+     */
     @Synchronized
-    fun next(nowMs: Long, model: String = Build.MODEL): Step {
+    fun next(nowMs: Long, model: String = Build.MODEL, lines: Int = 0): Step {
         val since = if (lastAt == 0L) Long.MAX_VALUE else nowMs - lastAt
         lastAt = nowMs
         return when {
+            lines >= slowFrom -> if (model in FREEZING || since >= 60_000) Step.REOPEN else Step.GIVE_UP
             software -> if (since < 60_000) Step.GIVE_UP else Step.REOPEN
             model in FREEZING || since < 600_000 -> { software = true; Step.SOFTWARE }
             else -> Step.REOPEN
@@ -46,22 +65,23 @@ object VideoRescue {
     }
 
     /**
-     * One automatic report per installed version when the hardware decoder is given up: the log then holds what the decoder
-     * said, from a device nobody can attach a cable to.
+     * One automatic report per installed version when the hardware decoder is given up, and one when the player's thread
+     * hangs ([hung]): the log then holds what the decoder said, from a device nobody can attach a cable to.
      * shortcut: a failed upload is not tried again; the playback measurements still show the switch.
      */
-    fun report(context: Context, step: Step) {
+    fun report(context: Context, step: Step, hung: Boolean = false) {
         if (step == Step.REOPEN) return
         val app = context.applicationContext
         val prefs = app.getSharedPreferences("video_rescue", Context.MODE_PRIVATE)
-        val key = "reported_${BuildConfig.VERSION_CODE}"
+        val key = (if (hung) "hung_" else "reported_") + BuildConfig.VERSION_CODE
+        val what = if (hung) "oynatıcı yanıt vermiyor" else "görüntü dondu, $step"
         if (prefs.getBoolean(key, false)) return
         prefs.edit().putBoolean(key, true).apply()
         Thread {
             runCatching {
                 runBlocking {
                     SupportClient.uploadDiagnostic(
-                        app, "Otomatik rapor: görüntü dondu, $step (${Build.MODEL})", AppLog.recentText(), mapOf("engine" to "media3"),
+                        app, "Otomatik rapor: $what (${Build.MODEL})", AppLog.recentText(), mapOf("engine" to "media3"),
                     )
                 }
             }

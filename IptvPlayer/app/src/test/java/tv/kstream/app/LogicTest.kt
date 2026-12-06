@@ -100,6 +100,11 @@ class LogicTest {
         // a deinterlacing decoder: two frames out per sample in, frozen with a quarter second of video inside
         assertTrue(decoderStuck(playing = true, bufferingWithData = false, queued = 1660, answered = 3319, heldUs = 240_000))
         assertFalse(decoderStuck(playing = true, bufferingWithData = false, queued = 1660, answered = 3319, heldUs = 0))
+        // software decoder on a Fire TV Stick 4K Max, ten seconds of a 1080-line channel at 30 frames a second
+        assertTrue(decoderSlow(shown = 96, dropped = 187))
+        assertFalse(decoderSlow(shown = 250, dropped = 0))  // 720 lines on the same stick
+        assertFalse(decoderSlow(shown = 4, dropped = 12))   // late frames at a start
+        assertFalse(decoderSlow(shown = -900, dropped = -40)) // the decoder was replaced inside the window
     }
 
     /** The lock must hide adult items from every mixed list, not just from their own category. */

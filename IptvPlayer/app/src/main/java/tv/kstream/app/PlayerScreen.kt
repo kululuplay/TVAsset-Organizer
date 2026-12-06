@@ -63,6 +63,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
@@ -70,6 +71,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.AppLog // Kululu edition
 import tv.kstream.app.kululu.VideoRescue // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
@@ -100,7 +102,7 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
         .setReadTimeoutMs(20_000)
     // EXTENSION_RENDERER_MODE_ON: device decoders (and AC3/DTS passthrough) first, bundled FFmpeg when the
     // device has none. This is what makes MP2, AC3, E-AC3 and DTS audio play on sticks that lack those codecs.
-    val renderers = Renderers(ctx)
+    val renderers = Renderers(ctx, rescue)
     renderers
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
@@ -109,11 +111,7 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
         // Real devices have no such decoders; there this changes nothing.
         .setMediaCodecSelector { mime, secure, tunneling ->
             val decoders = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-            when {
-                mime != MimeTypes.VIDEO_H264 -> decoders
-                rescue && VideoRescue.software -> decoders.sortedBy { !it.softwareOnly } // Kululu edition: software first
-                else -> decoders.sortedBy { it.name.contains("goldfish") }
-            }
+            if (mime == MimeTypes.VIDEO_H264) decoders.sortedBy { it.name.contains("goldfish") } else decoders
         }
     return ExoPlayer.Builder(ctx, renderers)
         // TS extractor flags stay at their defaults: FLAG_DETECT_ACCESS_UNITS was tried on multi-slice 1080i broadcasts
@@ -145,7 +143,7 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
  * to BUFFERING, paused sound and clock, and resumed 20 ms later: 25 times a second on beIN SPORTS 2 HD, shown as constant
  * stutter. Here the renderer also counts as ready while the decoder still holds video it has not given back.
  */
-private class Renderers(ctx: Context) : DefaultRenderersFactory(ctx) {
+private class Renderers(ctx: Context, private val rescue: Boolean) : DefaultRenderersFactory(ctx) {
     /** Video the decoder has taken in and not given back, in media time. Written on the playback thread, read by [DecoderWatchdog]. */
     @Volatile var heldUs = 0L
 
@@ -159,6 +157,13 @@ private class Renderers(ctx: Context) : DefaultRenderersFactory(ctx) {
             context, codecAdapterFactory, mediaCodecSelector, allowedVideoJoiningTimeMs, enableDecoderFallback, eventHandler, eventListener, 50,
         ) {
             var lastOutUs = C.TIME_UNSET // timestamp of the newest frame the decoder gave back since the last start or seek
+
+            // Kululu edition: software first for the live player's H.264 when VideoRescue asks for it at this picture size
+            override fun getDecoderInfos(mediaCodecSelector: MediaCodecSelector, format: Format, requiresSecureDecoder: Boolean): List<MediaCodecInfo> {
+                val decoders = super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
+                val software = rescue && format.sampleMimeType == MimeTypes.VIDEO_H264 && VideoRescue.softwareFor(format.height)
+                return if (software) decoders.sortedBy { !it.softwareOnly } else decoders
+            }
 
             override fun onPositionReset(positionUs: Long, joining: Boolean, sampleStreamIsResetToKeyFrame: Boolean) {
                 lastOutUs = C.TIME_UNSET
@@ -274,6 +279,32 @@ fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
             shown = c?.renderedOutputBufferCount ?: -1
             flat = if (stuck) flat + 1 else 0
             if (flat >= 8) { flat = 0; PlaybackMeasure.decoderStuck(player); onStuck() } // Kululu edition: decoderStuck
+        }
+    }
+}
+
+/**
+ * Kululu edition: tells the caller when the player's own thread has not answered for 10 s, and when it answers again.
+ * A device decoder call that never returns blocks that thread: no channel and no film opens any more, with no error and
+ * no end (Fire TV Stick AFTSS, 5 Dec 2026; restarting the app did not help, the decoder hangs in the system).
+ * [onChange] gets where the thread stands on the way in, null on the way out. Seconds are counted, not the clock, so a
+ * device that slept is not taken for a hung player.
+ */
+@Composable
+fun HungWatch(player: ExoPlayer, onChange: (stack: String?) -> Unit) {
+    LaunchedEffect(player) {
+        val answers = java.util.concurrent.atomic.AtomicInteger()
+        var seen = 0; var missed = 0
+        while (true) {
+            player.createMessage { _, _ -> answers.incrementAndGet() }.send() // runs on the player's thread
+            delay(1000)
+            val now = answers.get()
+            val was = missed >= 10
+            missed = if (now == seen) missed + 1 else 0
+            seen = now
+            if ((missed >= 10) != was) {
+                onChange(if (was) null else player.playbackLooper.thread.stackTrace.take(12).joinToString(" < ") { "${it.className}.${it.methodName}" })
+            }
         }
     }
 }
@@ -427,6 +458,12 @@ fun PlayerScreen(req: PlayRequest) {
         player.stop()
         if (reopened[0] == 0L || now - reopened[0] > 60_000) { reopened[0] = now; player.prepare() }
         else { error = PlaybackMeasure.fatal(player, t("err_format")); controls = true } // Kululu edition: fatal
+    }
+    HungWatch(player) { stack -> // Kululu edition: say what helps instead of loading for ever
+        if (stack == null) return@HungWatch
+        AppLog.line("Player", "film: player thread hung at $stack")
+        VideoRescue.report(ctx, VideoRescue.Step.GIVE_UP, hung = true)
+        error = PlaybackMeasure.fatal(player, t("err_device_restart")); controls = true
     }
     BackHandler {
         when {
