@@ -195,8 +195,9 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderStats(player)
     // A frozen decoder gets the channel reopened, then the software decoder (VideoRescue); if that freezes too the viewer is told why
     DecoderWatchdog(player) { // Kululu edition: rescue, fatal
+        val lines = player.videoFormat?.height ?: 0 // before stop(), which drops the format
         player.stop()
-        if (rescue("no frame for 8 s")) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+        if (rescue("no frame for 8 s", lines)) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
     }
     // Kululu edition: a software decoder that cannot keep up shows a few frames a second (1080 lines at 30 and 60 frames on
     // a Fire TV Stick 4K Max: 7 a second, 2.0.1). Ten such seconds hand the channel back to the hardware decoder.

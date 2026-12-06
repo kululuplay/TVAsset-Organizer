@@ -480,11 +480,22 @@
     <issue
         id="UnsafeOptInUsageError"
         message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
+        errorLine1="        val lines = player.videoFormat?.height ?: 0 // before stop(), which drops the format"
+        errorLine2="                           ~~~~~~~~~~~">
+        <location
+            file="src/main/java/tv/kstream/app/LiveScreen.kt"
+            line="198"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UnsafeOptInUsageError"
+        message="This declaration is opt-in and its usage should be marked with `@androidx.media3.common.util.UnstableApi` or `@OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)`"
         errorLine1="            val c = player.videoDecoderCounters?.also { it.ensureUpdated() } ?: continue"
         errorLine2="                ~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="207"
+            line="208"
             column="17"/>
     </issue>
 
@@ -495,7 +506,7 @@
         errorLine2="                           ~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="207"
+            line="208"
             column="28"/>
     </issue>
 
@@ -506,7 +517,7 @@
         errorLine2="                                                           ~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="207"
+            line="208"
             column="60"/>
     </issue>
 
@@ -517,7 +528,7 @@
         errorLine2="                               ~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="208"
+            line="209"
             column="32"/>
     </issue>
 
@@ -528,7 +539,7 @@
         errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="38"/>
     </issue>
 
@@ -539,7 +550,7 @@
         errorLine2="                                                                          ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="209"
+            line="210"
             column="75"/>
     </issue>
 
@@ -550,7 +561,7 @@
         errorLine2="            ~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="210"
+            line="211"
             column="13"/>
     </issue>
 
@@ -561,7 +572,7 @@
         errorLine2="                      ~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="210"
+            line="211"
             column="23"/>
     </issue>
 
@@ -572,7 +583,7 @@
         errorLine2="                                                 ~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="210"
+            line="211"
             column="50"/>
     </issue>
 
@@ -583,7 +594,7 @@
         errorLine2="                                                             ~~~~~~~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/LiveScreen.kt"
-            line="210"
+            line="211"
             column="62"/>
     </issue>
 
