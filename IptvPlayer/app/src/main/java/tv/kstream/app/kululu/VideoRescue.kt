@@ -28,8 +28,8 @@ import tv.kstream.app.BuildConfig
  * hardware decoder instead.
  * The same sticks played 1080 lines on the hardware decoder for 7 hours that day without one error in app 1.6.5, which
  * reads live TS with media3 1.11.1 and FLAG_DETECT_ACCESS_UNITS | FLAG_ALLOW_NON_IDR_KEYFRAMES.
- * shortcut: the cause inside the hardware decoder is not known; the next step is to feed it as 1.6.5 does (see
- * buildPlayer), tested on such a stick.
+ * shortcut: the cause inside the hardware decoder is not known; 2.0.4 feeds it as 1.6.5 does (tsLikeApp165 in
+ * PlayerScreen.kt), not tested on such a stick: the field data after that release decides.
  */
 object VideoRescue {
     enum class Step { REOPEN, SOFTWARE, GIVE_UP }

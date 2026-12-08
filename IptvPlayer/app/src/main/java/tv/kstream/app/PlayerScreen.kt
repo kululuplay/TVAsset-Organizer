@@ -141,8 +141,8 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
  * Kululu edition: live TS is read as app 1.6.5 reads it (LiveTsExtractorPolicy there). On 6 Dec 2026 the four MediaTek Fire
  * TV models played 1080 lines on their hardware decoder for 7 hours in 1.6.5 without one error, while 2.0.x on media3
  * 1.9.4 with the default flags failed there every few minutes (decoder IllegalStateException, frozen picture).
- * FLAG_DETECT_ACCESS_UNITS hands the decoder one picture per input buffer; on media3 1.9.4 it split every slice of a
- * multi-slice 1080i broadcast into its own sample, on 1.11.1 it does not (1.6.5 showed 56 frames a second there).
+ * FLAG_DETECT_ACCESS_UNITS also cuts samples at detected picture starts: on the emulator (8 Dec 2026) beIN SPORTS 1 HD
+ * got 2 and DAZN 1 HD 3 input buffers per shown picture, clean picture; 1.6.5 feeds the same (same media3, same flags).
  * Recovery-point I-frames count as keyframes, SCTE-35 splice sections are no track, HDMV DTS audio is read, and the
  * timestamp search covers 1500 packets for sparse-PCR streams. Films (mp4, mkv) and HLS do not use the TS extractor.
  */
