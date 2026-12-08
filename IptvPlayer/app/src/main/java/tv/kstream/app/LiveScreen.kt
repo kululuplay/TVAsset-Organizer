@@ -146,6 +146,10 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 AppLog.line("Player", "video decoder $decoderName")
             }
 
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                AppLog.line("Player", "audio decoder $decoderName") // Kululu edition: shows whether FFmpeg took the sound
+            }
+
             override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
                 if (PlaybackMeasure.audioBurst(player, gaps.hit(SystemClock.elapsedRealtime()))) reopen() // Kululu edition: audioBurst hands the answer through
             }

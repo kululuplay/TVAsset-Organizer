@@ -16,8 +16,94 @@ defaults:
     working-directory: IptvPlayer
 
 jobs:
+  ffmpeg-extension:
+    # Media3's FFmpeg audio decoder extension is not on Maven: build it from
+    # source (scripts/ffmpeg/build_media3_ffmpeg.sh, pins in versions.env) and
+    # hand the AAR to the app jobs. The result is cached on every pinned input
+    # so a normal run restores in seconds; only a version/script/NDK bump
+    # rebuilds FFmpeg (~15-20 min). See docs/ffmpeg-audio.md.
+    name: Media3 FFmpeg audio extension
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      cache-key: ${{ steps.pins.outputs.cache-key }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Read pinned versions
+        id: pins
+        working-directory: .
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source scripts/ffmpeg/versions.env
+          for name in MEDIA3_VERSION FFMPEG_TAG NDK_VERSION CMAKE_VERSION ANDROID_ABI_LEVEL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name missing from scripts/ffmpeg/versions.env"
+              exit 1
+            fi
+            echo "$name=${!name}" >> "$GITHUB_ENV"
+          done
+          python3 scripts/ffmpeg/verify_media3_ffmpeg.py --check-pins
+          python3 scripts/ffmpeg/test_verify_media3_ffmpeg.py
+          script_hash=$(python3 scripts/ffmpeg/verify_media3_ffmpeg.py --recipe-hash)
+          echo "cache-key=media3-ffmpeg-aar-v2-media3_${MEDIA3_VERSION}-ffmpeg_${FFMPEG_TAG}-script_${script_hash}-ndk_${NDK_VERSION}-api_${ANDROID_ABI_LEVEL}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached extension AAR
+        id: aar-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            IptvPlayer/app/libs/media3-decoder-ffmpeg-release.aar
+            IptvPlayer/app/libs/media3-decoder-ffmpeg-release.txt
+          key: ${{ steps.pins.outputs.cache-key }}
+
+      - name: Set up JDK 17
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK, NDK and CMake
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;${{ env.NDK_VERSION }} cmake;${{ env.CMAKE_VERSION }}
+          log-accepted-android-sdk-licenses: false
+
+      - name: Build FFmpeg and the Media3 decoder AAR
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        working-directory: .
+        env:
+          FFMPEG_WORK_DIR: ${{ runner.temp }}/media3-ffmpeg-build
+        run: bash scripts/ffmpeg/build_media3_ffmpeg.sh
+
+      - name: Verify extension AAR
+        working-directory: .
+        run: |
+          set -euo pipefail
+          python3 scripts/ffmpeg/verify_media3_ffmpeg.py
+          echo "cache-hit=${{ steps.aar-cache.outputs.cache-hit }}"
+
+      - name: Upload extension AAR
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: media3-decoder-ffmpeg
+          path: |
+            IptvPlayer/app/libs/media3-decoder-ffmpeg-release.aar
+            IptvPlayer/app/libs/media3-decoder-ffmpeg-release.txt
+          if-no-files-found: error
+          retention-days: 14
+
   verify:
     name: Test, lint and debug build
+    needs: ffmpeg-extension
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,6 +150,16 @@ jobs:
 
       # After the secret scan (binary AAR is not part of the tree scan) and
       # before Gradle configures: app/build.gradle.kts detects the AAR on disk.
+      - name: Download Media3 FFmpeg extension AAR
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: media3-decoder-ffmpeg
+          path: IptvPlayer/app/libs
+
+      - name: Require the FFmpeg extension
+        working-directory: .
+        run: python3 scripts/ffmpeg/verify_media3_ffmpeg.py
+
       - name: Start the runner's PostgreSQL for the support-desk tests
         working-directory: .
         run: |
@@ -128,7 +224,7 @@ jobs:
 
   release:
     name: Signed release
-    needs: verify
+    needs: [verify, ffmpeg-extension]
     # A push to the default branch publishes. A manual run on any other branch builds the same signed APK as a
     # release candidate: every check runs, the APK is kept as an artifact, nothing is published or rolled out.
     if: >-
@@ -172,6 +268,16 @@ jobs:
         with:
           packages: platform-tools platforms;android-36 build-tools;36.0.0
           log-accepted-android-sdk-licenses: false
+
+      - name: Download Media3 FFmpeg extension AAR
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: media3-decoder-ffmpeg
+          path: IptvPlayer/app/libs
+
+      - name: Require the FFmpeg extension
+        working-directory: .
+        run: python3 scripts/ffmpeg/verify_media3_ffmpeg.py
 
       - name: Validate release secrets
         run: |
