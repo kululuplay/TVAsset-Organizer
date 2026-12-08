@@ -18,8 +18,8 @@ android {
         minSdk = 23
         targetSdk = 34
         // v1.6.5 is 151 and the unreleased 1.6.6 used 152: the updater of the installed app only takes a higher code.
-        versionCode = 203
-        versionName = "2.0.3"
+        versionCode = 204
+        versionName = "2.0.4"
         manifestPlaceholders["leanbackRequired"] = "false"
     }
 
@@ -78,12 +78,16 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-    val media3 = "1.9.4"
-    implementation("androidx.media3:media3-exoplayer:$media3")
-    implementation("androidx.media3:media3-exoplayer-hls:$media3")
-    implementation("androidx.media3:media3-ui:$media3")
-    // Software audio decoders (AC3, E-AC3, DTS, MP2, AAC...) for devices without them; must stay on the same media3 minor
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
+    // Kululu edition: media3 1.11.1, the line app 1.6.5 plays the MediaTek Fire TV sticks with (see buildPlayer). The
+    // literal versions are read by scripts/ffmpeg/verify_media3_ffmpeg.py and must equal MEDIA3_VERSION in versions.env.
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    // Software audio decoders (MP2, AC3, E-AC3, DTS, AAC...) for devices without them: Media3's FFmpeg extension, built
+    // from the same media3 tag by CI (scripts/ffmpeg, job ffmpeg-extension) and dropped into libs/. Not on Maven for
+    // 1.11; the release job refuses an APK without it.
+    val ffmpegAar = file("libs/media3-decoder-ffmpeg-release.aar")
+    if (ffmpegAar.isFile) implementation(files(ffmpegAar))
 
     // Kululu edition only (not in the app this is copied from):
     // the old app's account lives in a preferences DataStore file, read once by Migration.kt

@@ -68,6 +68,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
+import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,9 +117,7 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
             if (mime == MimeTypes.VIDEO_H264) decoders.sortedBy { it.name.contains("goldfish") } else decoders
         }
     return ExoPlayer.Builder(ctx, renderers)
-        // TS extractor flags stay at their defaults: FLAG_DETECT_ACCESS_UNITS was tried on multi-slice 1080i broadcasts
-        // and split every slice into its own sample (about 300 a second), which no decoder can use.
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http), tsLikeApp165()))
         // Playback starts with 2 s buffered instead of the default 1 s. A channel the server has only just started arrives
         // in bursts about 1 s apart; with 1 s in hand the buffer ran dry once in the first half minute (beIN SPORTS 2 HD).
         .setLoadControl(
@@ -135,6 +136,24 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
             playWhenReady = true
         }
 }
+
+/**
+ * Kululu edition: live TS is read as app 1.6.5 reads it (LiveTsExtractorPolicy there). On 6 Dec 2026 the four MediaTek Fire
+ * TV models played 1080 lines on their hardware decoder for 7 hours in 1.6.5 without one error, while 2.0.x on media3
+ * 1.9.4 with the default flags failed there every few minutes (decoder IllegalStateException, frozen picture).
+ * FLAG_DETECT_ACCESS_UNITS hands the decoder one picture per input buffer; on media3 1.9.4 it split every slice of a
+ * multi-slice 1080i broadcast into its own sample, on 1.11.1 it does not (1.6.5 showed 56 frames a second there).
+ * Recovery-point I-frames count as keyframes, SCTE-35 splice sections are no track, HDMV DTS audio is read, and the
+ * timestamp search covers 1500 packets for sparse-PCR streams. Films (mp4, mkv) and HLS do not use the TS extractor.
+ */
+private fun tsLikeApp165() = DefaultExtractorsFactory()
+    .setTsExtractorFlags(
+        DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES or
+            DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS or
+            DefaultTsPayloadReaderFactory.FLAG_IGNORE_SPLICE_INFO_STREAM or
+            DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS,
+    )
+    .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
 
 /**
  * The stock video renderer counts as ready while a sample waits in the queue or a decoded frame is in hand. Amlogic
