@@ -137,6 +137,27 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
         return step != VideoRescue.Step.GIVE_UP
     }
 
+    /**
+     * Kululu edition (owner, 9 Dec 2026): picture trouble the rescue cannot end, or a format error, on MPEG-TS moves live
+     * TV to HLS for good, as if chosen in the settings, instead of the unsupported-format text. HLS reads its TS without
+     * FLAG_DETECT_ACCESS_UNITS, and viewers who switched by hand on 2.0.4 played on. False when already on HLS.
+     */
+    fun toHls(why: String): Boolean {
+        if (radio || playId == 0 || Store.liveFormat != "ts") return false
+        Store.liveFormat = "m3u8"
+        AppLog.line("Player", "live format -> HLS for good: $why")
+        VideoRescue.tuned() // the HLS stream starts on the hardware decoder again
+        retries[0] = 0
+        reopened[0] = 0L
+        failed = null
+        PlaybackMeasure.begin(player, radio, playId, sec.byId[playId]?.name)
+        player.stop()
+        player.setMediaItem(MediaItem.fromUri(Xtream.liveUrl(playId)))
+        player.prepare()
+        player.play()
+        return true
+    }
+
     DisposableEffect(Unit) {
         // A stream that arrives with holes shows up as audio timestamp jumps, several a second. Seen for minutes on one
         // connection of beIN SPORTS 2 HD and gone after tuning again, so the channel is reopened instead of left broken.
@@ -173,7 +194,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
                 // the player has dropped its video format by now (2.0.2 logged 0 lines): the failed renderer's format has the height
                 val lost = decoder != null && !rescue("decoder error ${error.errorCode} ${decoder.codecInfo?.name} ${decoder.diagnosticInfo} ${decoder.cause?.javaClass?.simpleName}", (error as? ExoPlaybackException)?.rendererFormat?.height ?: 0)
                 // Kululu edition: PlaybackMeasure.fatal hands the text through
-                if (!lost && retries[0]++ < 3) scope.launch { delay(1500); player.prepare() } else failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
+                if (!lost && retries[0]++ < 3) scope.launch { delay(1500); player.prepare() }
+                else if (!(error.errorCode in 3000..4999 && toHls("error ${error.errorCodeName}"))) failed = PlaybackMeasure.fatal(player, playbackErrorText(error))
             }
         })
         onDispose { player.release() }
@@ -201,7 +223,8 @@ private fun LiveContent(sec: Repo.Section, radio: Boolean, play: Int) {
     DecoderWatchdog(player) { // Kululu edition: rescue, fatal
         val lines = player.videoFormat?.height ?: 0 // before stop(), which drops the format
         player.stop()
-        if (rescue("no frame for 8 s", lines)) { player.prepare(); player.play() } else failed = PlaybackMeasure.fatal(player, t("err_format"))
+        if (rescue("no frame for 8 s", lines)) { player.prepare(); player.play() }
+        else if (!toHls("no frame for 8 s")) failed = PlaybackMeasure.fatal(player, t("err_format"))
     }
     // Kululu edition: a software decoder that cannot keep up shows a few frames a second (1080 lines at 30 and 60 frames on
     // a Fire TV Stick 4K Max: 7 a second, 2.0.1). Ten such seconds hand the channel back to the hardware decoder.
