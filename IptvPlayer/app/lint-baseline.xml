@@ -921,7 +921,7 @@
         errorLine2="        ~~~~~~~~~~~~">
         <location
             file="src/main/java/tv/kstream/app/kululu/VideoRescue.kt"
-            line="91"
+            line="94"
             column="9"/>
     </issue>
 
