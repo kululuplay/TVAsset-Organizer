@@ -41,6 +41,9 @@ object VideoRescue {
     @Volatile private var slowFrom = Int.MAX_VALUE // pictures this tall or taller were too much for the software decoder
     private var lastAt = 0L // time of the previous trouble, 0 for none
 
+    /** One of the four sticks above: the live player reads TS as app 1.6.5 does there (tsLikeApp165 in PlayerScreen.kt). */
+    fun freezing(model: String = Build.MODEL): Boolean = model in FREEZING
+
     /** The decoder choice of the live player (PlayerScreen.kt): software first for a picture [lines] high? */
     fun softwareFor(lines: Int): Boolean = software && lines < slowFrom
 

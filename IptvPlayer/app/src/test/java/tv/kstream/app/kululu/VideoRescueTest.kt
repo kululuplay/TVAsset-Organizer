@@ -59,6 +59,11 @@ class VideoRescueTest {
         assertEquals(Step.REOPEN, VideoRescue.next(100 * min + 50_000, "AFTKRT", 0)) // height not known: still reopened
     }
 
+    @Test fun onlyTheFourFreezingSticksReadLiveTsTheOldAppsWay() {
+        assertTrue(VideoRescue.freezing("AFTKM"))
+        assertFalse(VideoRescue.freezing("AFTSS")) // an older MediaTek stick: 2.0.4's TS reading broke it
+    }
+
     @Test fun aFreezingStickMovesToSoftwareAtOnceAndStaysThere() {
         try {
             assertEquals(Step.SOFTWARE, VideoRescue.next(100 * min, "AFTKRT"))

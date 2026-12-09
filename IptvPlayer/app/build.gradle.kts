@@ -18,8 +18,8 @@ android {
         minSdk = 23
         targetSdk = 34
         // v1.6.5 is 151 and the unreleased 1.6.6 used 152: the updater of the installed app only takes a higher code.
-        versionCode = 204
-        versionName = "2.0.4"
+        versionCode = 205
+        versionName = "2.0.5"
         manifestPlaceholders["leanbackRequired"] = "false"
     }
 

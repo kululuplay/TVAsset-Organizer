@@ -117,7 +117,13 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
             if (mime == MimeTypes.VIDEO_H264) decoders.sortedBy { it.name.contains("goldfish") } else decoders
         }
     return ExoPlayer.Builder(ctx, renderers)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http), tsLikeApp165()))
+        // Kululu edition: 1.6.5's TS reading on the four freezing sticks only; elsewhere media3's defaults, as up to 2.0.3
+        .setMediaSourceFactory(
+            DefaultMediaSourceFactory(
+                DefaultDataSource.Factory(ctx, http),
+                if (VideoRescue.freezing()) tsLikeApp165() else DefaultExtractorsFactory(),
+            ),
+        )
         // Playback starts with 2 s buffered instead of the default 1 s. A channel the server has only just started arrives
         // in bursts about 1 s apart; with 1 s in hand the buffer ran dry once in the first half minute (beIN SPORTS 2 HD).
         .setLoadControl(
@@ -145,6 +151,11 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
  * got 2 and DAZN 1 HD 3 input buffers per shown picture, clean picture; 1.6.5 feeds the same (same media3, same flags).
  * Recovery-point I-frames count as keyframes, SCTE-35 splice sections are no track, HDMV DTS audio is read, and the
  * timestamp search covers 1500 packets for sparse-PCR streams. Films (mp4, mkv) and HLS do not use the TS extractor.
+ * 2.0.4 in the field (8-9 Dec 2026, DAZN Champions League night): the four models had fewer decoder troubles than on
+ * 2.0.3 (AFTKM 7.4 to 0.5 an hour, AFTKRT 0.8 to 0.3, AFTMA08C15 0.2 to 0.07), but the older MediaTek sticks AFTMM,
+ * AFTSS and AFTSSS went from 0.04-0.07 to 2-6 an hour, 90 sessions ending in the unsupported-format text; on HLS,
+ * whose TS reader never sets FLAG_DETECT_ACCESS_UNITS, the same sticks had none (16 hours). Other devices: unchanged.
+ * So only the four models read live TS this way (VideoRescue.freezing).
  */
 private fun tsLikeApp165() = DefaultExtractorsFactory()
     .setTsExtractorFlags(
