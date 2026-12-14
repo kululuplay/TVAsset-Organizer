@@ -63,6 +63,46 @@ class LogicTest {
         assertEquals("err_format", playbackErrorKey(null, 4003, null))
     }
 
+    @Test fun theServersOwnCodeIsReadFromEveryAnswerShape() {
+        assertEquals("source_blocked", serverCode("""{"type":"urn:iptv:error:source_blocked","title":"Source Blocked","status":403}"""))
+        assertEquals("connection_limit", serverCode("authorization_denied: connection_limit\n"))
+        assertEquals("authorization_denied", serverCode("authorization_denied\n"))
+        assertEquals("engine_capacity", serverCode("engine_capacity\n"))
+        assertNull(serverCode("""{"user_info":{"auth":0}}"""))
+        assertNull(serverCode("<html><body>502 Bad Gateway</body></html>"))
+        assertNull(serverCode("method not allowed"))
+        assertNull(serverCode(""))
+        assertNull(serverCode(null))
+    }
+
+    @Test fun serverCodesGetTheirOwnText() {
+        assertEquals("err_blocked", errorKey(HttpError(403, "source_blocked")))
+        assertEquals("err_country", errorKey(HttpError(403, "country_not_allowed")))
+        assertEquals("err_rate", errorKey(HttpError(429, "rate_limited")))
+        assertEquals("err_rate", errorKey(HttpError(429)))
+        assertEquals("err_denied", errorKey(HttpError(403, "lease_revoked")))
+        assertEquals("err_server", errorKey(HttpError(503, "authentication_capacity")))
+        assertEquals("err_connections", playbackErrorKey(403, 2004, null, "connection_limit"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "line_expired"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "trial_expired"))
+        assertEquals("err_disabled", playbackErrorKey(403, 2004, null, "line_autoblocked"))
+        assertEquals("err_locked", playbackErrorKey(403, 2004, null, "line_ip_locked"))
+        assertEquals("err_package", playbackErrorKey(403, 2004, null, "stream_not_entitled"))
+        assertEquals("err_auth", playbackErrorKey(403, 2004, null, "invalid_credentials"))
+        assertEquals("err_country", playbackErrorKey(403, 2004, null, "country_not_allowed"))
+        assertEquals("err_rate", playbackErrorKey(429, 2004, null, "line_rate_limited"))
+        assertEquals("err_stream_missing", playbackErrorKey(503, 2004, null, "stream_starting"))
+        assertEquals("err_denied", playbackErrorKey(403, 2004, null, "authorization_denied"))
+    }
+
+    @Test fun theCodeStandsBehindTheText() {
+        assertEquals(" (source_blocked)", codeSuffix(403, "source_blocked"))
+        assertEquals(" (502)", codeSuffix(502, null))
+        assertEquals("", codeSuffix(null, null))
+        assertEquals("HTTP 403 source_blocked", HttpError(403, "source_blocked").message)
+        assertEquals("HTTP 502", HttpError(502).message)
+    }
+
     @Test fun categoriesFollowTheViewersOrderAndHiddenOnesAreLeftOut() {
         val cats = listOf(Category("1", "News"), Category("2", "Sport"), Category("3", "Kids"), Category("4", "Music"))
         fun ids(order: List<String>, hidden: Set<String> = emptySet()) = arrangeCategories(cats, order, hidden).map { it.id }

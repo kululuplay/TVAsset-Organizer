@@ -90,8 +90,12 @@ class PlayRequest(
  * the archive: the panel answers those with 403, which would otherwise read as "access denied".
  */
 fun playbackErrorText(e: PlaybackException, archive: Boolean = false): String {
-    val status = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-    return t(if (archive && status != null) "err_no_archive" else playbackErrorKey(status, e.errorCode, e.cause))
+    val http = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    val status = http?.responseCode
+    val code = serverCode(http?.responseBody?.let { String(it, 0, minOf(it.size, 2048), Charsets.UTF_8) })
+    // Kululu edition: a refusal with a text of its own (connection limit, expired...) is said as such in the archive too
+    val key = if (archive && status != null && serverCodeKey(code, status) == null) "err_no_archive" else playbackErrorKey(status, e.errorCode, e.cause, code)
+    return t(key) + codeSuffix(status ?: e.errorCode, code)
 }
 
 private val factories = java.util.WeakHashMap<ExoPlayer, Renderers>() // main thread only

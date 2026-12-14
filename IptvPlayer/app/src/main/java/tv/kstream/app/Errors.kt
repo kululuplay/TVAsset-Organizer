@@ -11,11 +11,38 @@ fun errorKey(e: Throwable?): String = when (e) {
     is UnknownHostException -> "err_no_internet"
     is SocketTimeoutException, is ConnectException, is NoRouteToHostException -> "err_timeout"
     is SSLException -> "err_ssl"
-    is HttpError -> if (e.code == 401 || e.code == 403) "err_denied" else "err_server"
+    is HttpError -> serverCodeKey(e.reason, e.code) ?: if (e.code == 401 || e.code == 403) "err_denied" else "err_server"
     else -> "err_network"
 }
 
-fun errorText(e: Throwable?): String = t(errorKey(e)) + if (e is HttpError && errorKey(e) == "err_server") " (${e.code})" else ""
+fun errorText(e: Throwable?): String = t(errorKey(e)) + if (e is HttpError) codeSuffix(e.code, e.reason) else ""
+
+/**
+ * Kululu edition: the code our servers put into an error answer. The catalogue API sends {"type":"urn:iptv:error:<code>"},
+ * the stream engine "authorization_denied: <code>" or the bare code as text. Null for any other body (HTML, a panel's JSON).
+ */
+fun serverCode(body: String?): String? {
+    val text = body?.take(2048)?.trim().orEmpty()
+    Regex("urn:iptv:error:([a-z0-9_]+)").find(text)?.let { return it.groupValues[1] }
+    Regex("authorization_denied(?::\\s*([a-z0-9_]+))?").matchEntire(text)?.let { return it.groupValues[1].ifEmpty { "authorization_denied" } }
+    return text.takeIf { Regex("[a-z][a-z0-9_]{2,63}").matches(it) }
+}
+
+/** The text for a server code or HTTP status the viewer can act on; null leaves it to the caller's general text. */
+fun serverCodeKey(code: String?, status: Int?): String? = when (code) {
+    "source_blocked", "client_blacklisted" -> "err_blocked"
+    "country_not_allowed" -> "err_country"
+    "connection_limit" -> "err_connections"
+    "line_expired", "trial_expired" -> "err_expired"
+    "line_inactive", "line_autoblocked", "restream_autoblocked" -> "err_disabled"
+    "ip_not_allowed", "line_ip_locked", "device_not_allowed" -> "err_locked"
+    "stream_not_entitled", "output_not_allowed", "quality_unavailable" -> "err_package"
+    "invalid_credentials" -> "err_auth"
+    else -> if (status == 429 || code?.endsWith("rate_limited") == true) "err_rate" else null
+}
+
+/** " (code)" behind an error text: a photo of the screen then tells support what the server or the player answered. */
+fun codeSuffix(status: Int?, code: String?): String = (code ?: status?.toString())?.let { " ($it)" }.orEmpty()
 
 /** Same idea for the account state a panel reports at sign-in: Active, Expired, Banned, Disabled. */
 fun accountErrorKey(status: String): String = when (status.lowercase()) {
@@ -49,10 +76,9 @@ class Burst(private val n: Int, private val windowMs: Long) {
     }
 }
 
-/** A failed stream as a translation key, from the HTTP status if there was one, else from the player's error class. */
-fun playbackErrorKey(httpStatus: Int?, errorCode: Int, cause: Throwable?): String = when {
-    httpStatus == 401 || httpStatus == 403 -> "err_denied"
-    httpStatus != null -> "err_stream_missing"
+/** A failed stream as a translation key, from the server's [code] or HTTP status if there was one, else from the player's error class. */
+fun playbackErrorKey(httpStatus: Int?, errorCode: Int, cause: Throwable?, code: String? = null): String = when {
+    httpStatus != null -> serverCodeKey(code, httpStatus) ?: if (httpStatus == 401 || httpStatus == 403) "err_denied" else "err_stream_missing"
     // androidx.media3 PlaybackException codes: 2xxx input/output, 3xxx container parsing, 4xxx decoding
     errorCode in 2000..2999 -> if (generateSequence(cause) { it.cause }.any { it is UnknownHostException }) "err_no_internet" else "err_stream_net"
     errorCode in 3000..4999 -> "err_format"

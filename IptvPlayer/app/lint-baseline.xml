@@ -300,7 +300,7 @@
 
     <issue
         id="NewerVersionAvailable"
-        message="A newer version of org.json:json than 20240303 is available: 20260814"
+        message="A newer version of org.json:json than 20240303 is available: 20261213"
         errorLine1="    testImplementation(&quot;org.json:json:20240303&quot;)"
         errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
