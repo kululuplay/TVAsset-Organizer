@@ -19,11 +19,13 @@ fun errorText(e: Throwable?): String = t(errorKey(e)) + if (e is HttpError) code
 
 /**
  * Kululu edition: the code our servers put into an error answer. The catalogue API sends {"type":"urn:iptv:error:<code>"},
- * the stream engine "authorization_denied: <code>" or the bare code as text. Null for any other body (HTML, a panel's JSON).
+ * the stream proxy {"error":{"code":"<code>"}}, the stream engine "authorization_denied: <code>" or the bare code as text.
+ * Null for any other body (HTML, a panel's JSON).
  */
 fun serverCode(body: String?): String? {
     val text = body?.take(2048)?.trim().orEmpty()
     Regex("urn:iptv:error:([a-z0-9_]+)").find(text)?.let { return it.groupValues[1] }
+    Regex("\"error\"\\s*:\\s*\\{[^{}]*\"code\"\\s*:\\s*\"([a-z0-9_]+)\"").find(text)?.let { return it.groupValues[1] }
     Regex("authorization_denied(?::\\s*([a-z0-9_]+))?").matchEntire(text)?.let { return it.groupValues[1].ifEmpty { "authorization_denied" } }
     return text.takeIf { Regex("[a-z][a-z0-9_]{2,63}").matches(it) }
 }

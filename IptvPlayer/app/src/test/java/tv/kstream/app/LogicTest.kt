@@ -67,6 +67,8 @@ class LogicTest {
         assertEquals("source_blocked", serverCode("""{"type":"urn:iptv:error:source_blocked","title":"Source Blocked","status":403}"""))
         assertEquals("connection_limit", serverCode("authorization_denied: connection_limit\n"))
         assertEquals("authorization_denied", serverCode("authorization_denied\n"))
+        assertEquals("connection_limit", serverCode("""{"error":{"request_id":"a1","code":"connection_limit"}}"""))
+        assertNull(serverCode("""{"error":{"message":"x"},"code":"other"}"""))
         assertEquals("engine_capacity", serverCode("engine_capacity\n"))
         assertNull(serverCode("""{"user_info":{"auth":0}}"""))
         assertNull(serverCode("<html><body>502 Bad Gateway</body></html>"))
@@ -93,6 +95,42 @@ class LogicTest {
         assertEquals("err_rate", playbackErrorKey(429, 2004, null, "line_rate_limited"))
         assertEquals("err_stream_missing", playbackErrorKey(503, 2004, null, "stream_starting"))
         assertEquals("err_denied", playbackErrorKey(403, 2004, null, "authorization_denied"))
+    }
+
+    @Test fun aRefusedSignInIsNotAWrongPassword() {
+        var answer = 403 to """{"type":"urn:iptv:error:source_blocked","title":"Source Blocked","status":403,"detail":"Access from this network is blocked"}"""
+        // a bare socket: the JDK's HTTP server is not on the Android unit test classpath
+        val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val serving = Thread {
+            runCatching {
+                while (true) server.accept().use { client ->
+                    val request = client.getInputStream().bufferedReader()
+                    while (request.readLine().orEmpty().isNotEmpty()) Unit
+                    val body = answer.second.toByteArray()
+                    client.getOutputStream().apply {
+                        write("HTTP/1.1 ${answer.first} X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            val account = Account("http://127.0.0.1:${server.localPort}", "user", "pass")
+            fun login() = kotlinx.coroutines.runBlocking { runCatching { Xtream.login(account) } }
+            val blocked = login().exceptionOrNull() as HttpError
+            assertEquals("source_blocked", blocked.reason)
+            assertEquals("err_blocked", errorKey(blocked))
+            answer = 401 to """{"user_info":{"auth":0}}"""
+            assertFalse(login().getOrThrow().auth)
+            answer = 403 to "<html><body>403 Forbidden</body></html>" // another panel's bare 403 stays a wrong password
+            assertFalse(login().getOrThrow().auth)
+            answer = 429 to """{"type":"urn:iptv:error:rate_limited","status":429}"""
+            assertEquals("err_rate", errorKey(login().exceptionOrNull()))
+        } finally {
+            server.close()
+            serving.join(2000)
+        }
     }
 
     @Test fun theCodeStandsBehindTheText() {
