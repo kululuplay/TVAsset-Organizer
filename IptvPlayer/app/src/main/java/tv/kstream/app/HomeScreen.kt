@@ -50,6 +50,7 @@ fun HomeScreen() {
     tv.kstream.app.kululu.UpdatePrompt(lastReq) // Kululu edition: offers a newer version of the app when there is one
     tv.kstream.app.kululu.ResolvedNotice(lastReq) // Kululu edition: tells the viewer once that the support desk has finished a request
     val info by produceState<AccountInfo?>(null) { value = Store.account?.let { runCatching { Xtream.login(it) }.getOrNull() } }
+    tv.kstream.app.kululu.SubscriptionNotice(info, lastReq) // Kululu edition: says that the subscription ends within three days, has ended or was closed
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(15_000); value = System.currentTimeMillis() } }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 32.dp)) {

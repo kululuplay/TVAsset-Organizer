@@ -65,7 +65,7 @@ fun LoginScreen() {
             when {
                 info == null -> error = errorText(result.exceptionOrNull())
                 !info.auth -> error = t("err_auth")
-                info.status.isNotEmpty() && !info.status.equals("Active", true) -> error = t(accountErrorKey(info.status))
+                info.status.isNotEmpty() && !info.status.equals("Active", true) -> error = t(accountErrorKey(info.status)) + codeSuffix(null, info.status.lowercase())
                 else -> {
                     Repo.clear()
                     Store.account = acc

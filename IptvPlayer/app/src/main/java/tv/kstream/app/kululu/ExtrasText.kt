@@ -1,7 +1,8 @@
 package tv.kstream.app.kululu
 
 /**
- * Text of the trailer action (Trailer.kt), the recommendations row (Recommend.kt) and the screensaver (Screensaver.kt).
+ * Text of the trailer action (Trailer.kt), the recommendations row (Recommend.kt), the screensaver (Screensaver.kt)
+ * and the subscription notice (Subscription.kt).
  * "saver_off" is not the player's "off": that one is written for subtitles and is plural in several languages.
  */
 internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
@@ -14,6 +15,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "after 5 minutes",
         "saver_after_10" to "after 10 minutes",
         "saver_after_30" to "after 30 minutes",
+        "sub_soon_title" to "Your subscription is about to end",
+        "sub_today_title" to "Your subscription ends today",
+        "sub_days_left" to "Days left",
+        "sub_renew" to "Renew your subscription in time to keep watching without interruption.",
+        "sub_contact" to "Please contact your seller.",
     ),
     "tr" to mapOf(
         "trailer" to "Fragman",
@@ -24,6 +30,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "5 dakika sonra",
         "saver_after_10" to "10 dakika sonra",
         "saver_after_30" to "30 dakika sonra",
+        "sub_soon_title" to "Aboneliğiniz bitmek üzere",
+        "sub_today_title" to "Aboneliğiniz bugün bitiyor",
+        "sub_days_left" to "Kalan gün",
+        "sub_renew" to "Kesintisiz izlemek için aboneliğinizi zamanında yenileyin.",
+        "sub_contact" to "Lütfen satıcınıza başvurun.",
     ),
     "fr" to mapOf(
         "trailer" to "Bande-annonce",
@@ -34,6 +45,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "après 5 minutes",
         "saver_after_10" to "après 10 minutes",
         "saver_after_30" to "après 30 minutes",
+        "sub_soon_title" to "Votre abonnement arrive à expiration",
+        "sub_today_title" to "Votre abonnement expire aujourd'hui",
+        "sub_days_left" to "Jours restants",
+        "sub_renew" to "Renouvelez votre abonnement à temps pour continuer à regarder sans interruption.",
+        "sub_contact" to "Veuillez contacter votre vendeur.",
     ),
     "de" to mapOf(
         "trailer" to "Trailer",
@@ -44,6 +60,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "nach 5 Minuten",
         "saver_after_10" to "nach 10 Minuten",
         "saver_after_30" to "nach 30 Minuten",
+        "sub_soon_title" to "Dein Abo läuft bald ab",
+        "sub_today_title" to "Dein Abo läuft heute ab",
+        "sub_days_left" to "Verbleibende Tage",
+        "sub_renew" to "Verlängere dein Abo rechtzeitig, um ohne Unterbrechung weiterzuschauen.",
+        "sub_contact" to "Bitte wende dich an deinen Verkäufer.",
     ),
     "it" to mapOf(
         "trailer" to "Trailer",
@@ -54,6 +75,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "dopo 5 minuti",
         "saver_after_10" to "dopo 10 minuti",
         "saver_after_30" to "dopo 30 minuti",
+        "sub_soon_title" to "Il tuo abbonamento sta per scadere",
+        "sub_today_title" to "Il tuo abbonamento scade oggi",
+        "sub_days_left" to "Giorni rimanenti",
+        "sub_renew" to "Rinnova l'abbonamento in tempo per continuare a guardare senza interruzioni.",
+        "sub_contact" to "Contatta il tuo rivenditore.",
     ),
     "pt" to mapOf(
         "trailer" to "Trailer",
@@ -64,6 +90,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "após 5 minutos",
         "saver_after_10" to "após 10 minutos",
         "saver_after_30" to "após 30 minutos",
+        "sub_soon_title" to "A sua subscrição está prestes a terminar",
+        "sub_today_title" to "A sua subscrição termina hoje",
+        "sub_days_left" to "Dias restantes",
+        "sub_renew" to "Renove a subscrição a tempo para continuar a ver sem interrupções.",
+        "sub_contact" to "Contacte o seu vendedor.",
     ),
     "nl" to mapOf(
         "trailer" to "Trailer",
@@ -74,6 +105,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "na 5 minuten",
         "saver_after_10" to "na 10 minuten",
         "saver_after_30" to "na 30 minuten",
+        "sub_soon_title" to "Je abonnement loopt bijna af",
+        "sub_today_title" to "Je abonnement loopt vandaag af",
+        "sub_days_left" to "Resterende dagen",
+        "sub_renew" to "Verleng je abonnement op tijd om zonder onderbreking te blijven kijken.",
+        "sub_contact" to "Neem contact op met je verkoper.",
     ),
     "ar" to mapOf(
         "trailer" to "المقطع الدعائي",
@@ -84,6 +120,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "بعد 5 دقائق",
         "saver_after_10" to "بعد 10 دقائق",
         "saver_after_30" to "بعد 30 دقيقة",
+        "sub_soon_title" to "اشتراكك على وشك الانتهاء",
+        "sub_today_title" to "اشتراكك ينتهي اليوم",
+        "sub_days_left" to "الأيام المتبقية",
+        "sub_renew" to "جدّد اشتراكك في الوقت المناسب لمتابعة المشاهدة دون انقطاع.",
+        "sub_contact" to "يرجى التواصل مع البائع.",
     ),
     "es" to mapOf(
         "trailer" to "Tráiler",
@@ -94,6 +135,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "después de 5 minutos",
         "saver_after_10" to "después de 10 minutos",
         "saver_after_30" to "después de 30 minutos",
+        "sub_soon_title" to "Tu suscripción está a punto de terminar",
+        "sub_today_title" to "Tu suscripción termina hoy",
+        "sub_days_left" to "Días restantes",
+        "sub_renew" to "Renueva tu suscripción a tiempo para seguir viendo sin interrupciones.",
+        "sub_contact" to "Ponte en contacto con tu vendedor.",
     ),
     "el" to mapOf(
         "trailer" to "Τρέιλερ",
@@ -104,6 +150,11 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "μετά από 5 λεπτά",
         "saver_after_10" to "μετά από 10 λεπτά",
         "saver_after_30" to "μετά από 30 λεπτά",
+        "sub_soon_title" to "Η συνδρομή σας λήγει σύντομα",
+        "sub_today_title" to "Η συνδρομή σας λήγει σήμερα",
+        "sub_days_left" to "Ημέρες που απομένουν",
+        "sub_renew" to "Ανανεώστε έγκαιρα τη συνδρομή σας για να συνεχίσετε να παρακολουθείτε χωρίς διακοπή.",
+        "sub_contact" to "Επικοινωνήστε με τον πωλητή σας.",
     ),
     "ru" to mapOf(
         "trailer" to "Трейлер",
@@ -114,5 +165,10 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "saver_after_5" to "через 5 минут",
         "saver_after_10" to "через 10 минут",
         "saver_after_30" to "через 30 минут",
+        "sub_soon_title" to "Ваша подписка скоро закончится",
+        "sub_today_title" to "Ваша подписка заканчивается сегодня",
+        "sub_days_left" to "Осталось дней",
+        "sub_renew" to "Продлите подписку вовремя, чтобы смотреть без перерывов.",
+        "sub_contact" to "Обратитесь к вашему продавцу.",
     ),
 )

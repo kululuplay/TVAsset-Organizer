@@ -208,7 +208,13 @@ object Xtream {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    suspend fun login(a: Account): AccountInfo = io {
+    /** Kululu edition: the account's state in the last sign-in answer ("Active", "Expired", "Banned", "Disabled"; "" when unknown). */
+    @Volatile var status: String = ""
+        private set
+
+    suspend fun login(a: Account): AccountInfo = io { signIn(a).also { status = it.status } }
+
+    private fun signIn(a: Account): AccountInfo =
         try {
             get(api(a)) { r ->
                 var auth = false; var status = ""; var exp = 0L; var max = ""; var active = ""
@@ -232,7 +238,6 @@ object Xtream {
             // a 403 with a code of ours is a refusal (blocked network, country), not a wrong password: LoginScreen shows it
             if (e.code == 401 || (e.code == 403 && e.reason == null)) AccountInfo(false) else throw e
         }
-    }
 
     /** kind: live | vod | series */
     suspend fun categories(kind: String, refresh: Boolean): List<Category> = io {

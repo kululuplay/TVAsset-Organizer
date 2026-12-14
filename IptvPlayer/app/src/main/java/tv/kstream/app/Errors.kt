@@ -7,11 +7,11 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
 /** Translation key that tells the viewer, in plain words, why a request failed. */
-fun errorKey(e: Throwable?): String = when (e) {
+fun errorKey(e: Throwable?, accountStatus: String = Xtream.status): String = when (e) {
     is UnknownHostException -> "err_no_internet"
     is SocketTimeoutException, is ConnectException, is NoRouteToHostException -> "err_timeout"
     is SSLException -> "err_ssl"
-    is HttpError -> serverCodeKey(e.reason, e.code) ?: if (e.code == 401 || e.code == 403) "err_denied" else "err_server"
+    is HttpError -> serverCodeKey(e.reason, e.code) ?: if (e.code == 401 || e.code == 403) inactiveKey(accountStatus) ?: "err_denied" else "err_server"
     else -> "err_network"
 }
 
@@ -42,6 +42,12 @@ fun serverCodeKey(code: String?, status: Int?): String? = when (code) {
     "invalid_credentials" -> "err_auth"
     else -> if (status == 429 || code?.endsWith("rate_limited") == true) "err_rate" else null
 }
+
+/**
+ * Kululu edition: a refusal without a code of its own (the catalogue's bare 401 for lists, the engine's repeated
+ * "authorization_denied") is explained by the account's state in the last sign-in answer: expired or closed.
+ */
+private fun inactiveKey(accountStatus: String): String? = accountErrorKey(accountStatus).takeIf { it != "err_account" }
 
 /** " (code)" behind an error text: a photo of the screen then tells support what the server or the player answered. */
 fun codeSuffix(status: Int?, code: String?): String = (code ?: status?.toString())?.let { " ($it)" }.orEmpty()
@@ -79,8 +85,9 @@ class Burst(private val n: Int, private val windowMs: Long) {
 }
 
 /** A failed stream as a translation key, from the server's [code] or HTTP status if there was one, else from the player's error class. */
-fun playbackErrorKey(httpStatus: Int?, errorCode: Int, cause: Throwable?, code: String? = null): String = when {
-    httpStatus != null -> serverCodeKey(code, httpStatus) ?: if (httpStatus == 401 || httpStatus == 403) "err_denied" else "err_stream_missing"
+fun playbackErrorKey(httpStatus: Int?, errorCode: Int, cause: Throwable?, code: String? = null, accountStatus: String = Xtream.status): String = when {
+    httpStatus != null -> serverCodeKey(code, httpStatus)
+        ?: if (httpStatus == 401 || httpStatus == 403) inactiveKey(accountStatus) ?: "err_denied" else "err_stream_missing"
     // androidx.media3 PlaybackException codes: 2xxx input/output, 3xxx container parsing, 4xxx decoding
     errorCode in 2000..2999 -> if (generateSequence(cause) { it.cause }.any { it is UnknownHostException }) "err_no_internet" else "err_stream_net"
     errorCode in 3000..4999 -> "err_format"

@@ -133,6 +133,19 @@ class LogicTest {
         }
     }
 
+    @Test fun theAccountsStateExplainsARefusalWithoutACode() {
+        assertEquals("err_expired", errorKey(HttpError(401), "Expired"))
+        assertEquals("err_disabled", errorKey(HttpError(403), "Banned"))
+        assertEquals("err_denied", errorKey(HttpError(403), "Active"))
+        assertEquals("err_blocked", errorKey(HttpError(403, "source_blocked"), "Expired"))
+        assertEquals("err_server", errorKey(HttpError(502), "Expired"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "authorization_denied", "Expired"))
+        assertEquals("err_disabled", playbackErrorKey(403, 2004, null, null, "Disabled"))
+        assertEquals("err_connections", playbackErrorKey(403, 2004, null, "connection_limit", "Expired"))
+        assertEquals("err_stream_missing", playbackErrorKey(404, 2004, null, null, "Expired"))
+        assertEquals("err_format", playbackErrorKey(null, 4003, null, null, "Expired"))
+    }
+
     @Test fun theCodeStandsBehindTheText() {
         assertEquals(" (source_blocked)", codeSuffix(403, "source_blocked"))
         assertEquals(" (502)", codeSuffix(502, null))
