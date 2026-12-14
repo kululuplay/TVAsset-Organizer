@@ -1,7 +1,7 @@
 package tv.kstream.app.kululu
 
 /**
- * Text of the trailer action (Trailer.kt), the recommendations row (Recommend.kt), the screensaver (Screensaver.kt)
+ * Text of the trailer action (Trailer.kt), the recommendations and latest additions rows (Recommend.kt), the screensaver (Screensaver.kt)
  * and the subscription notice (Subscription.kt).
  * "saver_off" is not the player's "off": that one is written for subtitles and is plural in several languages.
  */
@@ -10,6 +10,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Trailer",
         "trailer_failed" to "This trailer cannot be played on this device.",
         "recommended" to "Recommended",
+        "newest" to "Latest additions",
         "screensaver" to "Screensaver",
         "saver_off" to "Off",
         "saver_after_5" to "after 5 minutes",
@@ -25,6 +26,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Fragman",
         "trailer_failed" to "Bu fragman bu cihazda oynatılamıyor.",
         "recommended" to "Önerilenler",
+        "newest" to "Son eklenenler",
         "screensaver" to "Ekran koruyucu",
         "saver_off" to "Kapalı",
         "saver_after_5" to "5 dakika sonra",
@@ -40,6 +42,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Bande-annonce",
         "trailer_failed" to "Cette bande-annonce ne peut pas être lue sur cet appareil.",
         "recommended" to "Recommandations",
+        "newest" to "Derniers ajouts",
         "screensaver" to "Économiseur d'écran",
         "saver_off" to "Désactivé",
         "saver_after_5" to "après 5 minutes",
@@ -55,6 +58,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Trailer",
         "trailer_failed" to "Dieser Trailer kann auf diesem Gerät nicht abgespielt werden.",
         "recommended" to "Empfehlungen",
+        "newest" to "Neu hinzugefügt",
         "screensaver" to "Bildschirmschoner",
         "saver_off" to "Aus",
         "saver_after_5" to "nach 5 Minuten",
@@ -70,6 +74,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Trailer",
         "trailer_failed" to "Questo trailer non può essere riprodotto su questo dispositivo.",
         "recommended" to "Consigliati",
+        "newest" to "Ultime aggiunte",
         "screensaver" to "Salvaschermo",
         "saver_off" to "Disattivato",
         "saver_after_5" to "dopo 5 minuti",
@@ -85,6 +90,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Trailer",
         "trailer_failed" to "Não é possível reproduzir este trailer neste dispositivo.",
         "recommended" to "Recomendados",
+        "newest" to "Adicionados recentemente",
         "screensaver" to "Proteção de ecrã",
         "saver_off" to "Desativada",
         "saver_after_5" to "após 5 minutos",
@@ -100,6 +106,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Trailer",
         "trailer_failed" to "Deze trailer kan op dit apparaat niet worden afgespeeld.",
         "recommended" to "Aanbevolen",
+        "newest" to "Nieuw toegevoegd",
         "screensaver" to "Schermbeveiliging",
         "saver_off" to "Uit",
         "saver_after_5" to "na 5 minuten",
@@ -115,6 +122,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "المقطع الدعائي",
         "trailer_failed" to "تعذّر تشغيل المقطع الدعائي على هذا الجهاز.",
         "recommended" to "مقترحات لك",
+        "newest" to "أحدث الإضافات",
         "screensaver" to "شاشة التوقف",
         "saver_off" to "إيقاف",
         "saver_after_5" to "بعد 5 دقائق",
@@ -130,6 +138,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Tráiler",
         "trailer_failed" to "Este tráiler no se puede reproducir en este dispositivo.",
         "recommended" to "Recomendados",
+        "newest" to "Añadidos recientemente",
         "screensaver" to "Salvapantallas",
         "saver_off" to "Desactivado",
         "saver_after_5" to "después de 5 minutos",
@@ -145,6 +154,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Τρέιλερ",
         "trailer_failed" to "Αυτό το τρέιλερ δεν μπορεί να αναπαραχθεί σε αυτή τη συσκευή.",
         "recommended" to "Προτάσεις",
+        "newest" to "Τελευταίες προσθήκες",
         "screensaver" to "Προφύλαξη οθόνης",
         "saver_off" to "Ανενεργή",
         "saver_after_5" to "μετά από 5 λεπτά",
@@ -160,6 +170,7 @@ internal val EXTRAS_TEXT: Map<String, Map<String, String>> = mapOf(
         "trailer" to "Трейлер",
         "trailer_failed" to "Этот трейлер не удаётся воспроизвести на этом устройстве.",
         "recommended" to "Рекомендации",
+        "newest" to "Последние добавления",
         "screensaver" to "Заставка",
         "saver_off" to "Выкл.",
         "saver_after_5" to "через 5 минут",

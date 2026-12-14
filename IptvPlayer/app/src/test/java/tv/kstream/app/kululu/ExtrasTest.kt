@@ -104,6 +104,19 @@ class ExtrasTest {
         assertTrue(list.none { it <= 90 })
     }
 
+    // ---- latest additions
+
+    @Test fun theLatestAdditionsAreTheNewestTwentyFive() {
+        val items = (1..60).map { title(it, "c", added = 1_000L + it) }.shuffled(java.util.Random(7))
+        assertEquals((60 downTo 36).toList(), Newest.pick(items, emptySet()).map { it.id })
+    }
+
+    @Test fun closedCategoriesAndUndatedTitlesAreNotAmongTheLatest() {
+        val items = listOf(title(1, "adult", added = 900), title(2, "c", added = 800), title(3, "hidden", added = 700), title(4, "c"), title(5, "c", added = 600))
+        assertEquals(listOf(2, 5), Newest.pick(items, setOf("adult", "hidden")).map { it.id })
+        assertTrue(Newest.pick(listOf(title(1, "c"), title(2, "c")), emptySet()).isEmpty()) // a panel without dates: no row
+    }
+
     // ---- screensaver
 
     @Test fun screensaverIsDueAfterTheChosenIdleTimeAndNeverWhenOff() {
