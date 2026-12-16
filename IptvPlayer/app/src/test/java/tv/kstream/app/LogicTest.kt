@@ -63,6 +63,97 @@ class LogicTest {
         assertEquals("err_format", playbackErrorKey(null, 4003, null))
     }
 
+    @Test fun theServersOwnCodeIsReadFromEveryAnswerShape() {
+        assertEquals("source_blocked", serverCode("""{"type":"urn:iptv:error:source_blocked","title":"Source Blocked","status":403}"""))
+        assertEquals("connection_limit", serverCode("authorization_denied: connection_limit\n"))
+        assertEquals("authorization_denied", serverCode("authorization_denied\n"))
+        assertEquals("connection_limit", serverCode("""{"error":{"request_id":"a1","code":"connection_limit"}}"""))
+        assertNull(serverCode("""{"error":{"message":"x"},"code":"other"}"""))
+        assertEquals("engine_capacity", serverCode("engine_capacity\n"))
+        assertNull(serverCode("""{"user_info":{"auth":0}}"""))
+        assertNull(serverCode("<html><body>502 Bad Gateway</body></html>"))
+        assertNull(serverCode("method not allowed"))
+        assertNull(serverCode(""))
+        assertNull(serverCode(null))
+    }
+
+    @Test fun serverCodesGetTheirOwnText() {
+        assertEquals("err_blocked", errorKey(HttpError(403, "source_blocked")))
+        assertEquals("err_country", errorKey(HttpError(403, "country_not_allowed")))
+        assertEquals("err_rate", errorKey(HttpError(429, "rate_limited")))
+        assertEquals("err_rate", errorKey(HttpError(429)))
+        assertEquals("err_denied", errorKey(HttpError(403, "lease_revoked")))
+        assertEquals("err_server", errorKey(HttpError(503, "authentication_capacity")))
+        assertEquals("err_connections", playbackErrorKey(403, 2004, null, "connection_limit"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "line_expired"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "trial_expired"))
+        assertEquals("err_disabled", playbackErrorKey(403, 2004, null, "line_autoblocked"))
+        assertEquals("err_locked", playbackErrorKey(403, 2004, null, "line_ip_locked"))
+        assertEquals("err_package", playbackErrorKey(403, 2004, null, "stream_not_entitled"))
+        assertEquals("err_auth", playbackErrorKey(403, 2004, null, "invalid_credentials"))
+        assertEquals("err_country", playbackErrorKey(403, 2004, null, "country_not_allowed"))
+        assertEquals("err_rate", playbackErrorKey(429, 2004, null, "line_rate_limited"))
+        assertEquals("err_stream_missing", playbackErrorKey(503, 2004, null, "stream_starting"))
+        assertEquals("err_denied", playbackErrorKey(403, 2004, null, "authorization_denied"))
+    }
+
+    @Test fun aRefusedSignInIsNotAWrongPassword() {
+        var answer = 403 to """{"type":"urn:iptv:error:source_blocked","title":"Source Blocked","status":403,"detail":"Access from this network is blocked"}"""
+        // a bare socket: the JDK's HTTP server is not on the Android unit test classpath
+        val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        val serving = Thread {
+            runCatching {
+                while (true) server.accept().use { client ->
+                    val request = client.getInputStream().bufferedReader()
+                    while (request.readLine().orEmpty().isNotEmpty()) Unit
+                    val body = answer.second.toByteArray()
+                    client.getOutputStream().apply {
+                        write("HTTP/1.1 ${answer.first} X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(body)
+                        flush()
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            val account = Account("http://127.0.0.1:${server.localPort}", "user", "pass")
+            fun login() = kotlinx.coroutines.runBlocking { runCatching { Xtream.login(account) } }
+            val blocked = login().exceptionOrNull() as HttpError
+            assertEquals("source_blocked", blocked.reason)
+            assertEquals("err_blocked", errorKey(blocked))
+            answer = 401 to """{"user_info":{"auth":0}}"""
+            assertFalse(login().getOrThrow().auth)
+            answer = 403 to "<html><body>403 Forbidden</body></html>" // another panel's bare 403 stays a wrong password
+            assertFalse(login().getOrThrow().auth)
+            answer = 429 to """{"type":"urn:iptv:error:rate_limited","status":429}"""
+            assertEquals("err_rate", errorKey(login().exceptionOrNull()))
+        } finally {
+            server.close()
+            serving.join(2000)
+        }
+    }
+
+    @Test fun theAccountsStateExplainsARefusalWithoutACode() {
+        assertEquals("err_expired", errorKey(HttpError(401), "Expired"))
+        assertEquals("err_disabled", errorKey(HttpError(403), "Banned"))
+        assertEquals("err_denied", errorKey(HttpError(403), "Active"))
+        assertEquals("err_blocked", errorKey(HttpError(403, "source_blocked"), "Expired"))
+        assertEquals("err_server", errorKey(HttpError(502), "Expired"))
+        assertEquals("err_expired", playbackErrorKey(403, 2004, null, "authorization_denied", "Expired"))
+        assertEquals("err_disabled", playbackErrorKey(403, 2004, null, null, "Disabled"))
+        assertEquals("err_connections", playbackErrorKey(403, 2004, null, "connection_limit", "Expired"))
+        assertEquals("err_stream_missing", playbackErrorKey(404, 2004, null, null, "Expired"))
+        assertEquals("err_format", playbackErrorKey(null, 4003, null, null, "Expired"))
+    }
+
+    @Test fun theCodeStandsBehindTheText() {
+        assertEquals(" (source_blocked)", codeSuffix(403, "source_blocked"))
+        assertEquals(" (502)", codeSuffix(502, null))
+        assertEquals("", codeSuffix(null, null))
+        assertEquals("HTTP 403 source_blocked", HttpError(403, "source_blocked").message)
+        assertEquals("HTTP 502", HttpError(502).message)
+    }
+
     @Test fun categoriesFollowTheViewersOrderAndHiddenOnesAreLeftOut() {
         val cats = listOf(Category("1", "News"), Category("2", "Sport"), Category("3", "Kids"), Category("4", "Music"))
         fun ids(order: List<String>, hidden: Set<String> = emptySet()) = arrangeCategories(cats, order, hidden).map { it.id }

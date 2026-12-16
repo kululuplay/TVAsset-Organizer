@@ -29,6 +29,8 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import tv.kstream.app.kululu.NEWEST // Kululu edition
+import tv.kstream.app.kululu.Newest // Kululu edition
 import tv.kstream.app.kululu.RECOMMENDED // Kululu edition
 import tv.kstream.app.kululu.Recommend // Kululu edition
 
@@ -59,12 +61,16 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
     }
     // Kululu edition: the "Recommended" row. Worked out once per visit, so it does not change under the cursor when a title is marked as favourite
     val picks = remember(sec, locked) { Recommend.forViewer(sec, type, locked) }
-    val cats = remember(own, resumes, picks) { // Kululu edition: picks, Recommend.row
-        listOf(Category(SEARCH, ""), Category(FAVORITES, "")) + (if (resumes.isEmpty()) emptyList() else listOf(Category(CONTINUE, ""))) + Recommend.row(picks) + own
+    // Kululu edition: the "Latest additions" row, the newest 25 titles of all categories
+    val newest = remember(sec, locked, Store.catsVersion) { Newest.forViewer(sec, type, locked) }
+    val cats = remember(own, resumes, picks, newest) { // Kululu edition: picks, Recommend.row, newest, Newest.row
+        listOf(Category(SEARCH, ""), Category(FAVORITES, "")) + (if (resumes.isEmpty()) emptyList() else listOf(Category(CONTINUE, ""))) +
+            Newest.row(newest) + Recommend.row(picks) + own
     }
 
     // Selection is kept by id: the "Continue watching" row can appear between visits and would shift indexes
-    var catId by rememberSaveable { mutableStateOf(own.firstOrNull()?.id ?: ALL) }
+    // Kululu edition: the screen opens on the latest additions when the panel dates its titles
+    var catId by rememberSaveable { mutableStateOf(if (newest.isNotEmpty()) NEWEST else own.firstOrNull()?.id ?: ALL) }
     var gridIdx by rememberSaveable { mutableIntStateOf(0) }
     var pane by rememberSaveable { mutableIntStateOf(1) }
     var inGrid by remember { mutableStateOf(true) } // cursor is on a poster, not on the sort button or search field above
@@ -72,13 +78,18 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
     var typing by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(Store.sort) }
 
-    fun list(cat: String) = if (cat == RECOMMENDED) picks else sec.list(cat, locked, query, favorites, resumeIds) // Kululu edition: RECOMMENDED
+    fun list(cat: String) = when (cat) { // Kululu edition: RECOMMENDED, NEWEST
+        RECOMMENDED -> picks
+        NEWEST -> newest
+        else -> sec.list(cat, locked, query, favorites, resumeIds)
+    }
     val catIdx = cats.indexOfFirst { it.id == catId }.coerceAtLeast(0)
-    val unsorted = remember(catId, locked, query, favorites) { list(catId) }
+    val unsorted = remember(catId, locked, query, favorites, newest) { list(catId) }
     val items = remember(unsorted, sort, catId) {
         when {
             catId == CONTINUE -> unsorted // most recently watched first, whatever the sort
             catId == RECOMMENDED -> unsorted // Kululu edition: best first, whatever the sort
+            catId == NEWEST -> unsorted // Kululu edition: newest first, whatever the sort
             sort == "az" -> unsorted.map { fold(it.name) to it }.sortedBy { it.first }.map { it.second }
             sort == "rating" -> unsorted.sortedByDescending { it.rating.toFloatOrNull() ?: 0f }
             else -> unsorted // the catalogue is already newest first
@@ -149,7 +160,7 @@ private fun BrowseContent(sec: Repo.Section, series: Boolean) {
             else Row(Modifier.height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 T(catLabel(cats[catIdx]), 17, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (!sealed) T("${items.size}", 13, Ui.Text3)
-                if (!sealed && catId != CONTINUE && catId != RECOMMENDED) Focusable( // Kululu edition: RECOMMENDED
+                if (!sealed && catId != CONTINUE && catId != RECOMMENDED && catId != NEWEST) Focusable( // Kululu edition: RECOMMENDED, NEWEST
                     {
                         sort = SORTS[(SORTS.indexOf(sort) + 1) % SORTS.size]
                         Store.sort = sort

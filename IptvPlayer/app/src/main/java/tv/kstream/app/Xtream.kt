@@ -81,7 +81,8 @@ data class Info(
 data class Episode(val id: Int, val season: Int, val num: Int, val title: String, val ext: String, val plot: String, val image: String, val duration: String)
 data class SeriesInfo(val info: Info = Info(), val seasons: List<Int> = emptyList(), val episodes: Map<Int, List<Episode>> = emptyMap())
 
-class HttpError(val code: Int) : IOException("HTTP $code")
+/** [reason] is the server's own error code when its answer carried one (serverCode in Errors.kt). */
+class HttpError(val code: Int, val reason: String? = null) : IOException("HTTP $code" + reason?.let { " $it" }.orEmpty())
 
 /** Debug builds only (adb logcat -s Kstream). URLs are cut out of the message because they carry the password. */
 fun logFailure(what: String, e: Throwable?) {
@@ -140,6 +141,19 @@ object Xtream {
         setRequestProperty("User-Agent", USER_AGENT)
     }
 
+    /** The refused answer as an error; at most 2 KB of its body are read for the server's code. */
+    private fun failed(c: HttpURLConnection): HttpError {
+        val head = runCatching {
+            c.errorStream?.use { input ->
+                val buffer = ByteArray(2048)
+                var n = 0
+                while (n < buffer.size) { val r = input.read(buffer, n, buffer.size - n); if (r < 0) break; n += r }
+                String(buffer, 0, n, Charsets.UTF_8)
+            }
+        }.getOrNull()
+        return HttpError(c.responseCode, serverCode(head))
+    }
+
     private fun <T> read(input: java.io.InputStream, parse: (JsonReader) -> T): T =
         JsonReader(InputStreamReader(input, Charsets.UTF_8)).use { it.isLenient = true; parse(it) }
 
@@ -153,7 +167,7 @@ object Xtream {
             try {
                 val c = open(url)
                 try {
-                    if (c.responseCode !in 200..299) throw HttpError(c.responseCode)
+                    if (c.responseCode !in 200..299) throw failed(c)
                     val tmp = File(file.path + ".tmp")
                     c.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
                     if (!tmp.renameTo(file)) { tmp.copyTo(file, overwrite = true); tmp.delete() }
@@ -183,7 +197,7 @@ object Xtream {
     private fun <T> get(url: String, parse: (JsonReader) -> T): T {
         val c = open(url)
         try {
-            if (c.responseCode !in 200..299) throw HttpError(c.responseCode)
+            if (c.responseCode !in 200..299) throw failed(c)
             return read(c.inputStream, parse)
         } catch (e: IllegalStateException) {
             throw IOException("Unexpected response", e)
@@ -194,7 +208,13 @@ object Xtream {
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
 
-    suspend fun login(a: Account): AccountInfo = io {
+    /** Kululu edition: the account's state in the last sign-in answer ("Active", "Expired", "Banned", "Disabled"; "" when unknown). */
+    @Volatile var status: String = ""
+        private set
+
+    suspend fun login(a: Account): AccountInfo = io { signIn(a).also { status = it.status } }
+
+    private fun signIn(a: Account): AccountInfo =
         try {
             get(api(a)) { r ->
                 var auth = false; var status = ""; var exp = 0L; var max = ""; var active = ""
@@ -215,9 +235,9 @@ object Xtream {
         } catch (e: EOFException) {
             AccountInfo(false) // panels answer bad credentials with an empty body
         } catch (e: HttpError) {
-            if (e.code == 401 || e.code == 403) AccountInfo(false) else throw e
+            // a 403 with a code of ours is a refusal (blocked network, country), not a wrong password: LoginScreen shows it
+            if (e.code == 401 || (e.code == 403 && e.reason == null)) AccountInfo(false) else throw e
         }
-    }
 
     /** kind: live | vod | series */
     suspend fun categories(kind: String, refresh: Boolean): List<Category> = io {

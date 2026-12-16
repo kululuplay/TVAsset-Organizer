@@ -15,6 +15,25 @@ import kotlin.math.exp
 /** Category id of the "Recommended" row in the film and series browsers, beside FAVORITES and CONTINUE in Xtream.kt. */
 const val RECOMMENDED = "!"
 
+/** Category id of the "Latest additions" row in the film and series browsers: the screen opens on it. */
+const val NEWEST = ">"
+
+/** "Latest additions": the newest titles of the whole catalogue (owner's request, 14 Dec 2026: the last 25 added). */
+object Newest {
+    const val LIMIT = 25
+
+    /** The newest [limit] of [items] by the date the panel gives, newest first. Undated titles and those in [closed] stay out. */
+    fun pick(items: List<Stream>, closed: Set<String>, limit: Int = LIMIT): List<Stream> =
+        items.filter { it.added > 0 && it.categoryId !in closed }.sortedByDescending { it.added }.take(limit)
+
+    /** The row in the category column: there is none for a panel that gives no dates. */
+    fun row(newest: List<Stream>): List<Category> = if (newest.isEmpty()) emptyList() else listOf(Category(NEWEST, t("newest")))
+
+    /** What the row lists on this device: not the adult categories while the lock is on, not the categories the viewer hid. type: vod | series */
+    fun forViewer(sec: Repo.Section, type: String, locked: Boolean): List<Stream> =
+        pick(sec.items, (if (locked) sec.adult else emptySet()) + Store.catHidden(type))
+}
+
 /**
  * "Recommended": films or series the viewer has not started, chosen from what they played and marked as favourite.
  * The old app's ranking (RecommendationRanker) with the data this app has: it learns categories, where the old app
