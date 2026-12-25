@@ -74,9 +74,15 @@ internal class PlayerProbe(
 
     fun end(reason: PlaybackEndReason) = quiet { tracker.end(reason) }
 
-    /** The app's watchdog found the video decoder holding frames it does not give back, and is about to reopen or give up. */
-    fun decoderStuck() = quiet {
-        tracker.failure(PlaybackFailureClassifier.classify(FailureSignal.Output(PlaybackFailure.Component.VIDEO), tracker.phase))
+    /**
+     * The app's watchdog found the video decoder holding frames it does not give back, and is about to reopen or give up.
+     * [clockStood]: the playback clock stood as well, so the frames waited for a sound output that took no sound.
+     */
+    fun decoderStuck(clockStood: Boolean) = quiet {
+        val signal = if (clockStood) {
+            FailureSignal.AudioStall(AudioFailureEvidence(audioCodec, audioDecoder, AudioFailureEvidence.SinkEvent.CLOCK_STALL, audioOutput))
+        } else FailureSignal.Output(PlaybackFailure.Component.VIDEO)
+        tracker.failure(PlaybackFailureClassifier.classify(signal, tracker.phase))
     }
 
     /**

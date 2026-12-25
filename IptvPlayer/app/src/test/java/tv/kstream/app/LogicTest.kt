@@ -183,6 +183,21 @@ class LogicTest {
         assertEquals("", archiveStart("")) // no start from the server: no address can be built
     }
 
+    // Sony BRAVIA 4K GB, 26 Dec 2026: five films ended in the unsupported-format text after one frame, "playing", 50 s buffered
+    @Test fun aFrozenFilmGetsAnotherDecoderBeforeTheViewerIsToldTheFormatIsUnsupported() {
+        assertEquals(FilmStep.REOPEN, filmStuckStep(sinceReopenMs = null, clockStood = true, fix = null))
+        assertEquals(FilmStep.PCM_AUDIO, filmStuckStep(sinceReopenMs = 9_000, clockStood = true, fix = null))       // no sound clock: the picture waits for it
+        assertEquals(FilmStep.SOFTWARE_VIDEO, filmStuckStep(sinceReopenMs = 9_000, clockStood = false, fix = null)) // sound runs on: the video decoder
+        assertEquals(FilmStep.REOPEN, filmStuckStep(sinceReopenMs = 61_000, clockStood = true, fix = null))         // a freeze now and then
+        assertEquals(FilmStep.REOPEN, filmStuckStep(sinceReopenMs = null, clockStood = true, fix = FilmStep.PCM_AUDIO))
+        assertEquals(FilmStep.GIVE_UP, filmStuckStep(sinceReopenMs = 9_000, clockStood = true, fix = FilmStep.PCM_AUDIO)) // nothing left to try
+        assertEquals(FilmStep.GIVE_UP, filmStuckStep(sinceReopenMs = 9_000, clockStood = false, fix = FilmStep.SOFTWARE_VIDEO))
+        // the clock stood only if the player said "playing" all the time: while buffering it stands by design
+        assertTrue(clockStood(playingThroughout = true, movedMs = 40))
+        assertFalse(clockStood(playingThroughout = true, movedMs = 7_000))
+        assertFalse(clockStood(playingThroughout = false, movedMs = 0))
+    }
+
     @Test fun decoderIsStuckOnlyWhenItHoldsFramesAndThereIsDataToPlay() {
         assertTrue(decoderStuck(playing = false, bufferingWithData = true, queued = 600, answered = 0)) // 4K film: spinner forever
         assertTrue(decoderStuck(playing = true, bufferingWithData = false, queued = 615, answered = 5)) // sound on, picture frozen

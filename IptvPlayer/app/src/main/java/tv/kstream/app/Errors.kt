@@ -72,6 +72,28 @@ fun decoderSlow(shown: Int, dropped: Int): Boolean = dropped > 25 && dropped > s
 fun decoderStuck(playing: Boolean, bufferingWithData: Boolean, queued: Int, answered: Int, heldUs: Long = 0): Boolean =
     (playing || bufferingWithData) && (queued > answered || heldUs > 100_000)
 
+/**
+ * The playback clock stood while the picture did: the player said "playing" for the whole freeze and its position did
+ * not move. The picture then waits for a sound output that takes no sound, and the video decoder is not at fault.
+ */
+fun clockStood(playingThroughout: Boolean, movedMs: Long): Boolean = playingThroughout && movedMs < 1_000
+
+enum class FilmStep { REOPEN, PCM_AUDIO, SOFTWARE_VIDEO, GIVE_UP }
+
+/**
+ * What a film or episode does when its picture freezes. Up to 2.0.6 it was reopened once the same way and then ended in
+ * the unsupported-format text, so a file the old app's second player showed did not play (Sony BRAVIA 4K GB, 26 Dec
+ * 2026: one frame, "playing", 50 s buffered, five times; the same decoder had just shown live TV). Now the second freeze
+ * within a minute changes what stood: sound decoded in the app and played as PCM when the clock stood ([clockStood]),
+ * else the software video decoder. [fix] is the step this film already plays with; a freeze with it too ends in the text.
+ */
+fun filmStuckStep(sinceReopenMs: Long?, clockStood: Boolean, fix: FilmStep?): FilmStep = when {
+    sinceReopenMs == null || sinceReopenMs > 60_000 -> FilmStep.REOPEN
+    fix != null -> FilmStep.GIVE_UP
+    clockStood -> FilmStep.PCM_AUDIO
+    else -> FilmStep.SOFTWARE_VIDEO
+}
+
 /** Counts events and answers true when [n] of them fall within [windowMs]; the count then starts again. */
 class Burst(private val n: Int, private val windowMs: Long) {
     private var start = 0L
