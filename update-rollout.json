@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "targetVersion": "2.0.5",
-  "stableVersion": "2.0.4",
+  "targetVersion": "2.0.6",
+  "stableVersion": "2.0.5",
   "rolloutPercent": 100,
   "paused": false,
   "emergency": false,
-  "salt": "release-2.0.5"
+  "salt": "release-2.0.6"
 }
