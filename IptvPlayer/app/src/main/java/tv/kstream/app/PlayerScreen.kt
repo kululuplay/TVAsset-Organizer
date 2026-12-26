@@ -79,10 +79,10 @@ import tv.kstream.app.kululu.VideoRescue // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
 
-/** [next] builds the request for the following episode, when there is one. */
+/** [next] builds the request for the following episode, when there is one. [fix]: what a frozen picture made this player change ([filmStuckStep]). */
 class PlayRequest(
     val url: String, val title: String, val sub: String, val start: Long, val resume: Store.Resume,
-    val next: (() -> PlayRequest)? = null,
+    val next: (() -> PlayRequest)? = null, val fix: FilmStep? = null,
 )
 
 /**
@@ -100,8 +100,11 @@ fun playbackErrorText(e: PlaybackException, archive: Boolean = false): String {
 
 private val factories = java.util.WeakHashMap<ExoPlayer, Renderers>() // main thread only
 
-/** One player setup for live TV, radio, movies and episodes. [rescue]: the live player, whose H.264 decoder [VideoRescue] may move to software. */
-fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
+/**
+ * One player setup for live TV, radio, movies and episodes. [rescue]: the live player, whose H.264 decoder [VideoRescue] may move to software.
+ * [fix]: a film whose picture froze twice plays with its sound decoded in the app, or on the software video decoder.
+ */
+fun buildPlayer(ctx: Context, rescue: Boolean = false, fix: FilmStep? = null): ExoPlayer {
     val http = DefaultHttpDataSource.Factory()
         .setUserAgent(USER_AGENT)
         .setAllowCrossProtocolRedirects(true) // panels redirect to load balancers, sometimes http -> https
@@ -109,7 +112,7 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false): ExoPlayer {
         .setReadTimeoutMs(20_000)
     // EXTENSION_RENDERER_MODE_ON: device decoders (and AC3/DTS passthrough) first, bundled FFmpeg when the
     // device has none. This is what makes MP2, AC3, E-AC3 and DTS audio play on sticks that lack those codecs.
-    val renderers = Renderers(ctx, rescue)
+    val renderers = Renderers(ctx, rescue, fix)
     renderers
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true)
@@ -177,9 +180,20 @@ private fun tsLikeApp165() = DefaultExtractorsFactory()
  * to BUFFERING, paused sound and clock, and resumed 20 ms later: 25 times a second on beIN SPORTS 2 HD, shown as constant
  * stutter. Here the renderer also counts as ready while the decoder still holds video it has not given back.
  */
-private class Renderers(ctx: Context, private val rescue: Boolean) : DefaultRenderersFactory(ctx) {
+private class Renderers(ctx: Context, private val rescue: Boolean, private val fix: FilmStep?) : DefaultRenderersFactory(ctx) {
     /** Video the decoder has taken in and not given back, in media time. Written on the playback thread, read by [DecoderWatchdog]. */
     @Volatile var heldUs = 0L
+
+    // Kululu edition: the bundled FFmpeg decodes the sound and the device gets PCM, as from the old app's second player:
+    // no passthrough and no device audio decoder, whose output took no sound on a Sony TV (filmStuckStep). Video is not touched.
+    override fun buildAudioRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
+        audioSink: androidx.media3.exoplayer.audio.AudioSink, eventHandler: Handler,
+        eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener, out: ArrayList<Renderer>,
+    ) = super.buildAudioRenderers(
+        context, if (fix == FilmStep.PCM_AUDIO) EXTENSION_RENDERER_MODE_PREFER else extensionRendererMode,
+        mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out,
+    )
 
     override fun buildVideoRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: MediaCodecSelector, enableDecoderFallback: Boolean,
@@ -195,7 +209,8 @@ private class Renderers(ctx: Context, private val rescue: Boolean) : DefaultRend
             // Kululu edition: software first for the live player's H.264 when VideoRescue asks for it at this picture size
             override fun getDecoderInfos(mediaCodecSelector: MediaCodecSelector, format: Format, requiresSecureDecoder: Boolean): List<MediaCodecInfo> {
                 val decoders = super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
-                val software = rescue && format.sampleMimeType == MimeTypes.VIDEO_H264 && VideoRescue.softwareFor(format.height)
+                val software = fix == FilmStep.SOFTWARE_VIDEO ||
+                    rescue && format.sampleMimeType == MimeTypes.VIDEO_H264 && VideoRescue.softwareFor(format.height)
                 return if (software) decoders.sortedBy { !it.softwareOnly } else decoders
             }
 
@@ -297,11 +312,13 @@ fun DecoderStats(player: ExoPlayer) {
  * Calls [onStuck] when the decoder has shown no new frame for 8 s although it holds frames and there is data to play
  * ([decoderStuck]). The caller reopens the stream once, since a fresh decoder often cures it, and says so if that fails too.
  * Without this such a film stays on the loading spinner with no explanation.
+ * [onStuck] is told whether the playback clock stood too ([clockStood]): then the sound output is at fault, not the decoder.
  */
 @Composable
-fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
+fun DecoderWatchdog(player: ExoPlayer, onStuck: (clockStood: Boolean) -> Unit) {
     LaunchedEffect(player) {
         var shown = -1; var flat = 0
+        var from = 0L; var playing = true // position at the first frozen second, and whether the player said "playing" ever since
         while (true) {
             delay(1000)
             val c = player.videoDecoderCounters?.also { it.ensureUpdated() }
@@ -312,7 +329,14 @@ fun DecoderWatchdog(player: ExoPlayer, onStuck: () -> Unit) {
             )
             shown = c?.renderedOutputBufferCount ?: -1
             flat = if (stuck) flat + 1 else 0
-            if (flat >= 8) { flat = 0; PlaybackMeasure.decoderStuck(player); onStuck() } // Kululu edition: decoderStuck
+            if (flat == 1) { from = player.currentPosition; playing = true }
+            if (!player.isPlaying) playing = false
+            if (flat >= 8) {
+                flat = 0
+                val stood = clockStood(playing, player.currentPosition - from)
+                PlaybackMeasure.decoderStuck(player, stood) // Kululu edition
+                onStuck(stood)
+            }
         }
     }
 }
@@ -385,7 +409,7 @@ fun PlayerScreen(req: PlayRequest) {
     val ctx = LocalContext.current
     val nav = LocalNav.current
     val player = remember {
-        buildPlayer(ctx).apply {
+        buildPlayer(ctx, fix = req.fix).apply {
             PlaybackMeasure.begin(this, req) // Kululu edition
             setMediaItem(MediaItem.fromUri(req.url))
             if (req.start > 0) seekTo(req.start)
@@ -486,12 +510,21 @@ fun PlayerScreen(req: PlayRequest) {
     // Home pressed mid-film: the position is saved at once, so the home screen's "Continue watching" row has it
     PlayerLifecycle(player, live = false) { save() }
     DecoderStats(player)
-    DecoderWatchdog(player) {
-        // Reopened once at the same position; a second freeze within a minute means this device cannot decode it
+    DecoderWatchdog(player) { clockStood ->
+        // Reopened once at the same position; a second freeze within a minute opens the film again with what stood changed
+        // (filmStuckStep), and only a freeze with that too means this device cannot play it
+        // shortcut: the next film starts the device's own way again and pays the two freezes anew; remember the step
+        // until the app is closed if the desk shows the same devices coming back
         val now = SystemClock.elapsedRealtime()
+        val step = filmStuckStep(if (reopened[0] == 0L) null else now - reopened[0], clockStood, req.fix)
+        AppLog.line("Player", "film: no frame for 8 s, clock ${if (clockStood) "stood" else "ran"} -> $step")
+        val at = player.currentPosition // before stop(): the new player starts here
         player.stop()
-        if (reopened[0] == 0L || now - reopened[0] > 60_000) { reopened[0] = now; player.prepare() }
-        else { error = PlaybackMeasure.fatal(player, t("err_format")); controls = true } // Kululu edition: fatal
+        when (step) {
+            FilmStep.REOPEN -> { reopened[0] = now; player.prepare() }
+            FilmStep.GIVE_UP -> { error = PlaybackMeasure.fatal(player, t("err_format")); controls = true } // Kululu edition: fatal
+            else -> { save(); nav.replace(Screen.Player(PlayRequest(req.url, req.title, req.sub, at, req.resume, req.next, step))) }
+        }
     }
     HungWatch(player) { stack -> // Kululu edition: say what helps instead of loading for ever
         if (stack == null) return@HungWatch

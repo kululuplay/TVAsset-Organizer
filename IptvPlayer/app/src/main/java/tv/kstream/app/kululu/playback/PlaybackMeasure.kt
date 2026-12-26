@@ -97,7 +97,7 @@ object PlaybackMeasure {
     }
 
     /** The decoder watchdog fired; the app reopens the stream or gives up next. */
-    fun decoderStuck(player: ExoPlayer) { probes[player]?.decoderStuck() }
+    fun decoderStuck(player: ExoPlayer, clockStood: Boolean) { probes[player]?.decoderStuck(clockStood) }
 
     /** [burst]: the app's counter of audio output errors has just filled and the channel is about to be reopened. Returns [burst]. */
     fun audioBurst(player: ExoPlayer, burst: Boolean): Boolean {
