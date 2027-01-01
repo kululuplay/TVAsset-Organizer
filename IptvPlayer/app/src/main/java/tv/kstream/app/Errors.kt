@@ -110,8 +110,27 @@ class Burst(private val n: Int, private val windowMs: Long) {
 fun playbackErrorKey(httpStatus: Int?, errorCode: Int, cause: Throwable?, code: String? = null, accountStatus: String = Xtream.status): String = when {
     httpStatus != null -> serverCodeKey(code, httpStatus)
         ?: if (httpStatus == 401 || httpStatus == 403) inactiveKey(accountStatus) ?: "err_denied" else "err_stream_missing"
-    // androidx.media3 PlaybackException codes: 2xxx input/output, 3xxx container parsing, 4xxx decoding
-    errorCode in 2000..2999 -> if (generateSequence(cause) { it.cause }.any { it is UnknownHostException }) "err_no_internet" else "err_stream_net"
-    errorCode in 3000..4999 -> "err_format"
+    generateSequence(cause) { it.cause }.any { it is UnknownHostException } -> "err_no_internet"
+    else -> playerCodeKey(errorCode)
+}
+
+/**
+ * Kululu edition: what a player error number means, as a text the viewer can act on. The number itself stands behind
+ * the text ([codeSuffix]). Up to 2.0.7 every 3xxx and 4xxx read "format not supported on this device", so a damaged
+ * file (3001), a failed decoder (4003) and a video too heavy for the device (4004) all looked the same.
+ * androidx.media3 PlaybackException: 1xxx general, 2xxx input/output, 3xxx reading the file or playlist, 4xxx decoding,
+ * 5xxx sound output. Codes the app cannot meet (DRM 6xxx, frame processing 7xxx) keep the general text.
+ */
+fun playerCodeKey(errorCode: Int): String = when (errorCode) {
+    1002 -> "err_behind" // fell out of the live window
+    2002 -> "err_timeout"
+    2003, 2005 -> "err_stream_missing" // the server sent no video: a page of text, or nothing under this address
+    in 2000..2999 -> "err_stream_net"
+    3001, 3002 -> "err_damaged" // the file or playlist breaks the rules of its format, or uses a part the player cannot read
+    3003, 3004 -> "err_container"
+    4004 -> "err_too_heavy"
+    4005 -> "err_format"
+    in 4000..4999 -> "err_decoder" // the decoder did not start (4001, 4002), failed while playing (4003) or was taken away (4006)
+    in 5000..5999 -> "err_audio"
     else -> "err_play"
 }

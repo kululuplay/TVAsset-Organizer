@@ -76,6 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tv.kstream.app.kululu.AppLog // Kululu edition
 import tv.kstream.app.kululu.VideoRescue // Kululu edition
+import tv.kstream.app.kululu.mkvSubtitleSafe // Kululu edition
 import tv.kstream.app.kululu.playback.PlaybackMeasure // Kululu edition
 import java.util.Locale
 
@@ -128,7 +129,8 @@ fun buildPlayer(ctx: Context, rescue: Boolean = false, fix: FilmStep? = null): E
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 DefaultDataSource.Factory(ctx, http),
-                if (VideoRescue.freezing()) tsLikeApp165() else DefaultExtractorsFactory(),
+                // a film with a compressed subtitle track media3 refuses the whole file for still plays (MkvTracks.kt)
+                mkvSubtitleSafe(if (VideoRescue.freezing()) tsLikeApp165() else DefaultExtractorsFactory()),
             ),
         )
         // Playback starts with 2 s buffered instead of the default 1 s. A channel the server has only just started arrives
