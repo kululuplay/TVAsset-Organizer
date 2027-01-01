@@ -260,3 +260,89 @@ test("ticket-linked evidence renders as text and opens the matching device incid
   assert.equal(env.run("healthSelection"), "test-device"); assert.equal(env.run("linkedIncidentId"), "incident");
   assert.equal(env.run("healthDetailSection"), "incidents");
 });
+
+test("garage view shows the customer, keeps now apart from the past and renders every reading as literal text", async () => {
+  const env = desk(); env.signIn();
+  const unsafe = '<img src=x onerror="throw 1">', at = new Date().toISOString();
+  const known = device({ account: "mikail.g", recent: { sessions: 3, problems: 1, last: { label: "ZDF NEO HD", startedAt: at, title: "50 kez durup yeniden yüklendi", transport: "HLS" } }, diagnosis: { headline: "Şu an oynatma sorunu ölçülmüyor", evidence: ["Oynatıcı çalışıyor"], recommendations: [], warnings: ["Cihaz düşük bellek uyarısı veriyor: 211 MB boş"] } });
+  env.respond(async () => response({ ...list(known), summary: { online: 1, problems: 0, devices: 1, recentProblems: 1 } })); await env.run("refreshHealth()");
+  const card = env.nodes.get("health-list").textContent;
+  for (const text of ["Müşteri hesabı: mikail.g", "Şu an: Şu an oynatma sorunu ölçülmüyor", "Son 24 saat: 3 oturumun 1 tanesinde sorun ölçüldü. Son sorun: ZDF NEO HD", "50 kez durup yeniden yüklendi", "Son 24 saatte sorun"]) assert.ok(card.includes(text), text);
+  assert.equal(env.nodes.get("health-recent").textContent, "1");
+  // A device whose app does not send the account is said to be unnamed; nothing is guessed from the model.
+  env.respond(async () => response(list(device({ recent: { sessions: 0, problems: 0, last: null } })))); await env.run("refreshHealth()");
+  assert.ok(env.nodes.get("health-list").textContent.includes("Müşteri hesabı: gönderilmedi (bu uygulama sürümü göndermiyor)"));
+  assert.ok(env.nodes.get("health-list").textContent.includes("Son 24 saat: oturum ölçümü yok."));
+  const report = { sessionId: "s1", label: unsafe, kind: "Canlı TV", startedAt: at, lastMeasuredAt: at, durationMs: 400000, ending: "başka içeriğe geçildi", transport: "HLS", level: "severe", title: unsafe, account: "mikail.g",
+    measured: ["Yayın 50 kez durup yeniden yüklendi", unsafe], meaning: ["Olası neden 1: çözücü"], comparison: ["Aynı saatlerde bu içeriği 3 başka cihaz izledi"], needs: ["Aynı modeldeki diğer cihazların ölçümü"], rebuffers: 50, failures: 2 };
+  const calm = { ...report, sessionId: "s0", label: "DAS ERSTE HD", title: "Sorun ölçülmedi", level: "none", measured: [], meaning: [], comparison: [], needs: [], rebuffers: 0, failures: 0 };
+  const facts = { note: "Bu değerleri uygulama cihazın kendisinden okudu.", sections: [{ title: "Cihaz", rows: [{ label: "Üretici / model", value: unsafe }, { label: "İşlemci (SoC)", value: null, note: "Android 12 öncesi cihazlar işlemci adını bildirmez." }] }],
+    videoDecoders: [{ codec: "H.264", name: unsafe, kind: "donanım", limit: "4096×2176" }], audioDecoders: null, missing: ["İşlemci (SoC)", "Ses çözücü listesi"] };
+  env.respond(async () => response({ device: known, timeline: [], account: { name: "mikail.g", seenAt: at }, facts, history: [report, calm], historyTruncated: false,
+    channels: [{ label: unsafe, transport: "HLS", sessions: 1, durationMs: 400000, rebuffers: 50, problems: 1, lastStartedAt: at }], tickets: [{ id: "7", code: "K-TEST", type: "diagnostic", status: "new", message: unsafe, created_at: at }],
+    incidents: [{ incidentId: "i1", sessionId: "s1", trigger: "VIDEO_STALL", triggeredAtMs: Date.now(), complete: true, label: "ZDF NEO HD", transport: "HLS", log: unsafe, story: { title: "Görüntü dondu", lines: ["Sorun anında oynatıcı durumu: oynatıyor; tampon 0 sn; son görüntü karesi 10,1 sn önce.", unsafe] }, points: [] }],
+    interventions: [{ id: "1", note: "Kanal HLS yapıldı.", actor: "operator", label: "ZDF NEO HD", createdAt: at, comparison: { status: "waiting", evidence: [] }, reading: ["İlk iki dakika: değişiklikten sonraki ölçümler bekleniyor.", unsafe] }], serverTime: at }));
+  await env.run('openHealthDevice("test-device")');
+  const text = id => env.nodes.get(id).textContent;
+  assert.match(text("health-assessment"), /^ŞU AN · SON ÖLÇÜM/);
+  assert.ok(text("health-assessment").includes("Cihaz düşük bellek uyarısı veriyor: 211 MB boş"));
+  assert.ok(text("health-assessment").includes("Geçmişte ölçülen sorunlar aşağıda ayrı yazılıdır."));
+  assert.ok(text("health-past").includes("2 oturumun 1 tanesinde sorun ölçüldü"));
+  assert.ok(text("health-device-meta").includes("Müşteri hesabımikail.g"));
+  for (const part of ["Ölçülen", "Olası nedenler (kesin değil)", "Aynı içerik, aynı saatler, diğer cihazlar", "Nedeni kesinleştirmek için gereken", "Ciddi sorun", "Sorun ölçülmedi", "Ayrıntılı okuma yalnızca sorunlu oturumlar ve en yeni oturum için hazırlanır."]) assert.ok(text("health-history").includes(part), part);
+  assert.ok(text("health-facts").includes("İşlemci (SoC)ÖlçülmediAndroid 12 öncesi cihazlar işlemci adını bildirmez."));
+  assert.ok(text("health-facts").includes("Ölçülmedi: bu cihazdaki uygulama sürümü çözücü listesini göndermiyor."));
+  assert.ok(text("health-facts").includes("İşlemci (SoC) · Ses çözücü listesi"));
+  assert.ok(text("health-incidents").includes("ZDF NEO HD — Görüntü dondu"));
+  assert.ok(text("health-incidents").includes("tampon 0 sn; son görüntü karesi 10,1 sn önce"));
+  assert.ok(text("health-interventions").includes("kaydeden: operator · içerik: ZDF NEO HD"));
+  // Labels, log lines and readings come from devices: they are shown as written and never parsed.
+  for (const id of ["health-history", "health-channels-summary", "health-facts", "health-reports", "health-incidents", "health-interventions", "health-past"]) assert.ok(text(id).includes(unsafe), `${id} must retain the text as plain text`);
+  // A device that stopped reporting: what its newest measurement showed is said as the past, not as "now".
+  const old = new Date(Date.now() - 3600000).toISOString();
+  const silent = device({ online: false, status: "unknown", lastSeenAt: old, sampledAt: old, diagnosis: { headline: "Güncel ölçüm yok", evidence: ["Şu anki oynatma durumu bilinmiyor."], recommendations: [], warnings: [], last: { headline: "Oynatma sorunu ölçülmedi; cihaz uyarısı var", evidence: ["Oynatıcı çalışıyor; son ölçümde sorun eşiği aşılmadı."], warnings: ["Cihaz düşük bellek uyarısı veriyor (211 MB boş)."] } } });
+  env.respond(async () => response({ device: silent, timeline: [], history: [], channels: [], tickets: [], incidents: [], interventions: [], serverTime: new Date().toISOString() }));
+  await env.run('openHealthDevice("test-device")');
+  for (const part of ["Güncel ölçüm yok", "· ŞU ANI GÖSTERMEZ", "Oynatma sorunu ölçülmedi; cihaz uyarısı var", "Cihaz düşük bellek uyarısı veriyor (211 MB boş)."]) assert.ok(text("health-assessment").includes(part), part);
+  // Signing out leaves none of it on the screen.
+  env.run("resetHealthExtensions()");
+  for (const id of ["health-history", "health-facts", "health-reports", "health-past", "health-channels-summary"]) assert.equal(text(id), "");
+});
+
+test("a diagnostic report is read beside its device; other requests and empty logs show no reading", () => {
+  const env = desk(); env.signIn(); const unsafe = '<script>alert(1)</script>';
+  const reading = { lines: 4, firstAt: "2027-01-01 12:26:10", firstAtMs: 1798802770000, lastAt: "2027-01-01 12:28:30", lastAtMs: 1798802910000, totals: ["1 kez görüntü gelmedi"], decoders: ["Video çözücü: OMX.MTK.VIDEO.DECODER.AVC (donanım)"],
+    episodes: [{ lastAt: "2027-01-01 12:27:20", lastAtMs: 1798802840000, text: "Panel no 1035 (TR: TRT COCUK HD): 1 kez görüntü gelmedi (1080 satır)." }], episodesTruncated: false,
+    events: [{ at: "2027-01-01 12:28:30", atMs: 1798802910000, kind: "other", text: unsafe }, { at: null, kind: "trouble", text: "Görüntü 8 sn boyunca gelmedi (1080 satır); uygulama yayını yeniden açtı" }], eventsTruncated: true, unread: 0 };
+  const facts = { note: "Bu cihazdaki uygulama sürümü yalnızca üretici, model, Android sürümü, bellek ve bağlantı türünü gönderiyor.", sections: [{ title: "Cihaz", rows: [{ label: "Üretici / model", value: "Amazon · AFTMA08C15" }] }], videoDecoders: null, audioDecoders: null, missing: ["Wi-Fi sinyali"] };
+  env.run(`renderTicketGarage(${JSON.stringify({ type: "diagnostic", facts, factsSeenAt: new Date().toISOString(), reading })})`);
+  const text = id => env.nodes.get(id).textContent;
+  assert.equal(env.nodes.get("ticket-garage").hidden, false);
+  for (const part of ["4 satır", "Kayıttaki sorun olayları (toplam)", "1 kez görüntü gelmedi", "Panel no 1035 (TR: TRT COCUK HD)", "Olay olay oku (2 satır, yeniden eskiye; daha eskisi ham kayıtta)", "Saat yok", "Bu kayıttan okunamayanlar", unsafe]) assert.ok(text("ticket-reading").includes(part), part);
+  assert.ok(text("ticket-facts").includes("Amazon · AFTMA08C15"));
+  assert.ok(text("ticket-facts").includes("rapor anına ait değildir"));
+  env.run(`renderTicketGarage(${JSON.stringify({ type: "diagnostic", facts, factsSeenAt: null, reading: null })})`);
+  assert.ok(text("ticket-reading").includes("Bu kayıtta okunacak uygulama kaydı yok"));
+  assert.ok(text("ticket-facts").includes("Bu cihazın saklı oynatma ölçümü yok"));
+  env.run(`renderTicketGarage(${JSON.stringify({ type: "complaint" })})`);
+  assert.equal(env.nodes.get("ticket-garage").hidden, true);
+  assert.deepEqual([text("ticket-reading"), text("ticket-facts")], ["", ""]);
+});
+
+test("models are listed with thin evidence marked and sorted last", async () => {
+  const env = desk(); env.signIn(); env.run('healthMode="models"');
+  env.respond(async () => response({ items: [
+    { model: "MIBOX4", manufacturer: "Xiaomi", devices: 1, sessions: 2, durationMs: 40 * 3600000, rebuffers: 4000, problemSessions: 2, problemDevices: 1, decoderSessions: 0, soc: null, hardware: null },
+    { model: "AFTSS", manufacturer: "Amazon", devices: 12, sessions: 90, durationMs: 200 * 3600000, rebuffers: 100, problemSessions: 1, problemDevices: 1, decoderSessions: 0, soc: null, hardware: "mt8695" },
+    { model: "AFTMA08C15", manufacturer: "Amazon", devices: 9, sessions: 60, durationMs: 100 * 3600000, rebuffers: 9000, problemSessions: 31, problemDevices: 7, decoderSessions: 28, soc: "Mediatek MT8696", hardware: "mt8696" }], serverTime: new Date().toISOString() }));
+  await env.run("refreshModels()");
+  const rows = env.nodes.get("model-list").children.map(row => row.children.map(cell => cell.textContent));
+  assert.deepEqual(rows.map(row => row[0]), ["Amazon AFTMA08C15", "Amazon AFTSS", "Xiaomi MIBOX4"]);
+  assert.deepEqual(rows[0].slice(1), ["9", "60", "100 sa 0 dk", "90", "31 / 60", "7 / 9", "28", "Mediatek MT8696"]);
+  assert.deepEqual([rows[1][4], rows[1][8], rows[2][4], rows[2][8]], ["0,5", "mt8695", "100 (az veri)", "Gönderilmedi"]);
+  assert.equal(env.nodes.get("model-empty").hidden, true);
+  // A failed refresh keeps the rows and says they are old.
+  env.respond(async () => { throw new Error("offline"); }); await env.run("refreshModels()");
+  assert.match(env.nodes.get("model-message").textContent, /Görünen sayılar önceki karşılaştırmaya aittir\.$/);
+  assert.equal(env.nodes.get("model-list").children.length, 3);
+});

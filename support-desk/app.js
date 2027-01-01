@@ -72,7 +72,7 @@ function createApp({ store, origin, adminUser, adminPasswordHash, secureCookies 
   app.get("/api/admin/stats", admin, async (_req, res) => res.json(await store.stats()));
   app.get("/api/admin/playback", admin, async (req, res) => {
     const { status = "all", q, before } = req.query;
-    if (Object.keys(req.query).some(key => !["status", "q", "before"].includes(key)) || !["all", "problem"].includes(status) || (q !== undefined && (typeof q !== "string" || q.length > 100)) || (before !== undefined && (typeof before !== "string" || !/^[1-9][0-9]{0,15}$/.test(before)))) return fail(res, 400, "invalid_filter");
+    if (Object.keys(req.query).some(key => !["status", "q", "before"].includes(key)) || !["all", "problem", "recent"].includes(status) || (q !== undefined && (typeof q !== "string" || q.length > 100)) || (before !== undefined && (typeof before !== "string" || !/^[1-9][0-9]{0,15}$/.test(before)))) return fail(res, 400, "invalid_filter");
     res.json(await store.playbackList({ status, query: q, before }, clock()));
   });
   app.get("/api/admin/playback/channels", admin, async (req, res) => {
@@ -80,6 +80,7 @@ function createApp({ store, origin, adminUser, adminPasswordHash, secureCookies 
     if (Object.keys(req.query).some(key => !["q", "before"].includes(key)) || (q !== undefined && (typeof q !== "string" || q.length > 100)) || (before !== undefined && (typeof before !== "string" || !CONTENT_KEY.test(before)))) return fail(res, 400, "invalid_filter");
     res.json(await store.playbackChannels({ query: q, before: before?.toLowerCase() }, clock()));
   });
+  app.get("/api/admin/playback/models", admin, async (_req, res) => res.json(await store.playbackModels(clock())));
   app.get("/api/admin/playback/:installationId", admin, async (req, res) => {
     if (!UUID.test(req.params.installationId)) return fail(res, 400, "invalid_id");
     const result = await store.playbackDetail(req.params.installationId.toLowerCase(), clock());

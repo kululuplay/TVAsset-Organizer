@@ -96,3 +96,30 @@ CREATE TABLE IF NOT EXISTS support_playback_interventions (
 );
 CREATE INDEX IF NOT EXISTS support_playback_interventions_device ON support_playback_interventions(installation_id, id DESC);
 CREATE INDEX IF NOT EXISTS support_playback_interventions_retention ON support_playback_interventions(created_at);
+
+-- The line (account user name) an installation last reported, so a device and its reports can be found by customer.
+-- The password is never sent or stored.
+ALTER TABLE support_installations ADD COLUMN IF NOT EXISTS account TEXT;
+ALTER TABLE support_installations ADD COLUMN IF NOT EXISTS account_seen_at TIMESTAMPTZ;
+-- Static device facts the app read from the device itself (chipset, decoders, display, storage).
+ALTER TABLE support_playback_devices ADD COLUMN IF NOT EXISTS specs JSONB;
+-- One row per playback session, kept thirty days: who watched what on which device and how it went.
+CREATE TABLE IF NOT EXISTS support_playback_sessions (
+  id BIGSERIAL PRIMARY KEY,
+  installation_id UUID NOT NULL REFERENCES support_installations(id) ON DELETE CASCADE,
+  session_id UUID NOT NULL,
+  started_at_ms BIGINT NOT NULL,
+  sampled_at_ms BIGINT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL,
+  content_key TEXT,
+  model TEXT NOT NULL DEFAULT '',
+  account TEXT,
+  level TEXT NOT NULL CHECK (level IN ('none','minor','problem','severe')),
+  payload JSONB NOT NULL,
+  device JSONB NOT NULL,
+  UNIQUE (installation_id, session_id)
+);
+CREATE INDEX IF NOT EXISTS support_playback_sessions_device ON support_playback_sessions(installation_id, started_at_ms DESC);
+CREATE INDEX IF NOT EXISTS support_playback_sessions_content ON support_playback_sessions(content_key, started_at_ms) WHERE content_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS support_playback_sessions_retention ON support_playback_sessions(received_at);
+CREATE INDEX IF NOT EXISTS support_playback_sessions_problem ON support_playback_sessions(sampled_at_ms) WHERE level IN ('problem','severe');

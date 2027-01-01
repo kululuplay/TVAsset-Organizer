@@ -54,6 +54,22 @@ test("same-millisecond terminal flush completes a partial window without reopeni
   const regressed = structuredClone(completed); regressed.points[0].rebufferCount = 0;
   assert.equal(mergeIncident(partial, regressed, now, now), partial);
 });
+test("an incident may carry the app's own newest log lines: bounded, redacted and kept when a later part has none", () => {
+  const first = incidentPayload({ ...incident(), log: "2027-01-01 12:27:00.050+0100 Player: picture trouble: no frame for 8 s at 1080 lines -> REOPEN\nhttps://a/live/USER/PASSWORD/1.ts" }, now);
+  assert.match(first.log, /^2027-01-01 12:27:00\.050\+0100 Player: picture trouble: no frame for 8 s at 1080 lines -> REOPEN\n/);
+  assert.doesNotMatch(first.log, /USER|PASSWORD/);
+  for (const bad of [{ log: "x".repeat(6001) }, { log: 7 }, { log: ["line"] }, { logs: "x" }]) assert.equal(incidentPayload({ ...incident(), ...bad }, now), null);
+  const later = incidentPayload({ incidentId: first.incidentId, sessionId: id, contentKey: key, trigger: "BUFFERING", triggeredAtMs: now, complete: true, points: [point(-1000), point(), point(1000)] }, now);
+  assert.equal(mergeIncident(first, now, later, now + 1000).log, first.log);
+  assert.equal("log" in mergeIncident(incidentPayload(incident(), now), now, { ...later, incidentId: crypto.randomUUID() }, now + 1000), false);
+});
+test("a ticket keeps the line's user name and nothing else about the account", () => {
+  const ticket = { requestId: crypto.randomUUID(), type: "diagnostic", message: "Otomatik rapor", log: "", metadata: { model: "AFTMA08C15", account: "  mikail.g\u0007 ", password: "s3cr3t", pass: "s3cr3t", server: "http://host" } };
+  assert.deepEqual(ticketPayload(ticket).metadata, { model: "AFTMA08C15", account: "mikail.g" });
+  assert.equal("account" in ticketPayload({ ...ticket, metadata: { account: " \u0000 " } }).metadata, false);
+  assert.equal("account" in ticketPayload({ ...ticket, metadata: { account: 42 } }).metadata, false);
+  assert.equal(ticketPayload({ ...ticket, metadata: { account: "a".repeat(80) } }).metadata.account.length, 64);
+});
 test("support ticket evidence identifiers are allowlisted and do not accept stream URLs", () => {
   const context = { playback_session_id: id, playback_incident_id: crypto.randomUUID(), content_key: key };
   const ticket = { requestId: crypto.randomUUID(), type: "complaint", message: "Donuyor", metadata: { ...context, stream_url: "private", username: "private" } };

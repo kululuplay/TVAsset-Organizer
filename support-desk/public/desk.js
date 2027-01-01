@@ -42,7 +42,7 @@ function renderRows() {
   for (const row of visible) {
     const tr = element("tr"), title = element("td"), device = element("td"), status = element("td"), action = element("td");
     title.append(element("span", row.message, "ticket-title"), element("span", `${types[row.type]} · ${row.code}`, "ticket-sub"));
-    device.append(element("div", row.metadata.model || "Cihaz bilgisi yok", "device-model"), element("div", [row.metadata.manufacturer, row.metadata.appVersion ? "v" + row.metadata.appVersion : ""].filter(Boolean).join(" · "), "device-version"));
+    device.append(element("div", row.account ? `Hesap: ${row.account}` : "Hesap adı gönderilmedi", row.account ? "device-model" : "device-version"), element("div", row.metadata.model || "Cihaz bilgisi yok", "device-model"), element("div", [row.metadata.manufacturer, row.metadata.appVersion ? "v" + row.metadata.appVersion : ""].filter(Boolean).join(" · "), "device-version"));
     status.append(element("span", statuses[row.status], "badge " + row.status));
     const button = element("button", "İncele ↗", "quiet"); button.setAttribute("aria-label", row.code + " kaydını incele"); button.addEventListener("click", () => openTicket(row.id).catch(() => {})); action.append(button);
     tr.append(title, device, status, element("td", date(row.created_at)), action); $("tickets").append(tr);
@@ -60,10 +60,10 @@ async function openTicket(id) {
     $("detail-type").textContent = types[selected.type]; $("detail-code").textContent = selected.code; $("detail-message").textContent = selected.message;
     $("detail-status").value = selected.status; $("detail-log").textContent = selected.log || "Bu kayda oynatma logu eklenmemiş veya logun 90 günlük saklama süresi dolmuş."; $("log-section").hidden = selected.type !== "diagnostic";
     $("detail-meta").replaceChildren();
-    const metadata = [["Cihaz", [selected.metadata.manufacturer, selected.metadata.model].filter(Boolean).join(" ")], ["Android", selected.metadata.androidVersion], ["Uygulama", selected.metadata.appVersion], ["Motor", selected.metadata.engine], ["Yayın biçimi", selected.metadata.transport], ["Alınma zamanı", date(selected.created_at)]];
+    const metadata = [["Müşteri hesabı", selected.account ? (selected.accountFromDevice ? `${selected.account} — bu kurulumun en son bildirdiği hesap (raporun kendisinde hesap adı yok)` : selected.account) : "Gönderilmedi: bu uygulama sürümü hesap adını göndermiyor"], ["Cihaz", [selected.metadata.manufacturer, selected.metadata.model].filter(Boolean).join(" ")], ["Android", selected.metadata.androidVersion], ["Uygulama", selected.metadata.appVersion], ["Motor", selected.metadata.engine], ["Yayın biçimi", selected.metadata.transport], ["Alınma zamanı", date(selected.created_at)]];
     for (const [label, value] of metadata) { const item = element("div"); item.append(element("span", label), document.createTextNode(value || "—")); $("detail-meta").append(item); }
     if (selected.installationId) { const item = element("div"), button = element("button", "Oynatma sağlığını incele ↗", "quiet"); item.append(element("span", "Destek cihaz kodu"), element("p", selected.deviceCode || selected.installationId)); const installationId = selected.installationId; button.addEventListener("click", () => openHealthDevice(installationId)); item.append(button); $("detail-meta").append(item); }
-    renderTicketPlaybackEvidence(selected);
+    renderTicketPlaybackEvidence(selected); renderTicketGarage(selected);
     $("detail-error").textContent = ""; if (!$("detail").open) $("detail").showModal(); $("page-message").textContent = ""; return { id: selected.id, code: selected.code, status: selected.status };
   } catch (error) { $("page-message").textContent = error.message; throw error; }
 }
@@ -77,7 +77,7 @@ async function saveStatus(status) {
 }
 $("save-status").addEventListener("click", () => saveStatus($("detail-status").value).catch(() => {}));
 $("close-detail").addEventListener("click", () => $("detail").close());
-$("detail").addEventListener("close", () => { detailGeneration++; selected = null; $("detail-log").textContent = ""; });
+$("detail").addEventListener("close", () => { detailGeneration++; selected = null; $("detail-log").textContent = ""; $("ticket-reading").replaceChildren(); $("ticket-facts").replaceChildren(); });
 $("copy-log").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("detail-log").textContent); $("copy-log").textContent = "Kopyalandı"; } catch { $("detail-error").textContent = "Kopyalanamadı. Metni seçerek kopyalayabilirsiniz."; } });
 $("refresh").addEventListener("click", () => refresh()); $("more").addEventListener("click", () => refresh(true));
 $("search-form").addEventListener("submit", event => { event.preventDefault(); refresh(); });
@@ -103,6 +103,7 @@ let healthSelection = null, healthDetailData = null, healthError = false, health
 let healthClockOffset = 0, healthUpdatedAt = null;
 let healthMode = "devices", channelRows = [], channelCursor = null, channelError = false;
 let healthDetailSection = "overview", linkedIncidentId = null;
+const healthSections = ["overview", "history", "incidents", "device", "interventions"];
 let interventionRequest = null, interventionGeneration = 0;
 const pendingInterventions = new Map();
 const HEALTH_STALE_MS = 120_000;
@@ -135,10 +136,11 @@ function failureCount(session) { if (!session || typeof session.failure_codes !=
 function memoryValue(info) { if (!measured(info.availableMemoryMb)) return "Ölçülmedi"; return `${countValue(info.availableMemoryMb)} MB boş${measured(info.totalMemoryMb) ? ` / ${countValue(info.totalMemoryMb)} MB` : ""}`; }
 function networkValue(info) { if (info.networkConnected === false) return "Bağlantı yok"; return textValue(info.networkType); }
 function stopHealthPolling() { clearTimeout(healthTimer); healthTimer = null; healthGeneration++; if (healthRequest) healthRequest.abort(); healthRequest = null; }
-function resetHealth() { stopHealthPolling(); resetHealthExtensions(); healthDetailGeneration++; if (healthDetailRequest) healthDetailRequest.abort(); healthDetailRequest = null; healthRows = []; healthCursor = null; healthSelection = null; healthDetailData = null; healthUpdatedAt = null; healthError = false; $("health-list").replaceChildren(); $("health-timeline").replaceChildren(); $("health-detail-content").hidden = true; for (const name of ["online", "problems", "devices"]) $("health-" + name).textContent = "—"; if ($("health-detail").open) $("health-detail").close(); }
+function resetHealth() { stopHealthPolling(); resetHealthExtensions(); healthDetailGeneration++; if (healthDetailRequest) healthDetailRequest.abort(); healthDetailRequest = null; healthRows = []; healthCursor = null; healthSelection = null; healthDetailData = null; healthUpdatedAt = null; healthError = false; $("health-list").replaceChildren(); $("health-timeline").replaceChildren(); $("health-detail-content").hidden = true; for (const name of ["online", "problems", "recent", "devices"]) $("health-" + name).textContent = "—"; if ($("health-detail").open) $("health-detail").close(); }
 function scheduleHealthPolling() { clearTimeout(healthTimer); if (csrf && activeView === "playback" && !document.hidden) healthTimer = setTimeout(() => refreshHealth(false, true), 30_000); }
 async function refreshHealth(append = false, background = false) {
   if (healthMode === "channels") return refreshChannels(append, background);
+  if (healthMode === "models") return refreshModels(background);
   if (!csrf || activeView !== "playback" || document.hidden) return;
   clearTimeout(healthTimer); if (healthRequest) healthRequest.abort();
   const controller = new AbortController(), generation = ++healthGeneration, auth = authGeneration;
@@ -159,10 +161,10 @@ async function refreshHealth(append = false, background = false) {
     const offset = Date.parse(list.serverTime) - Date.now(); if (Number.isFinite(offset)) healthClockOffset = offset;
     healthRows = [...new Map((append ? [...healthRows, ...items] : items).map(item => [item.installationId, item])).values()];
     healthCursor = nextCursor; healthUpdatedAt = list.serverTime; healthError = false;
-    for (const name of ["online", "problems", "devices"]) $("health-" + name).textContent = countValue(list.summary?.[name]);
+    for (const [name, key] of [["online", "online"], ["problems", "problems"], ["recent", "recentProblems"], ["devices", "devices"]]) $("health-" + name).textContent = countValue(list.summary?.[key]);
     $("health-message").textContent = ""; renderHealthRows();
     if ($("health-detail").open && healthSelection) refreshHealthDetail(true);
-  } catch (error) { if ((error.name !== "AbortError" || timedOut) && generation === healthGeneration && auth === authGeneration && csrf) { healthError = true; $("health-message").textContent = `${timedOut ? "Ölçüm sunucusu zamanında yanıt vermedi." : error.status ? error.message : "Ölçüm sunucusuna ulaşılamadı."} Görünen kayıtlar son alınan ölçümlerdir.`; $("health-online").textContent = "—"; $("health-problems").textContent = "—"; renderHealthRows(); if (healthDetailData) renderHealthDetail(healthDetailData); } }
+  } catch (error) { if ((error.name !== "AbortError" || timedOut) && generation === healthGeneration && auth === authGeneration && csrf) { healthError = true; $("health-message").textContent = `${timedOut ? "Ölçüm sunucusu zamanında yanıt vermedi." : error.status ? error.message : "Ölçüm sunucusuna ulaşılamadı."} Görünen kayıtlar son alınan ölçümlerdir.`; $("health-online").textContent = "—"; $("health-problems").textContent = "—"; $("health-recent").textContent = "—"; renderHealthRows(); if (healthDetailData) renderHealthDetail(healthDetailData); } }
   finally { clearTimeout(timeout); if (generation === healthGeneration) { healthRequest = null; $("health-more").disabled = false; scheduleHealthPolling(); } }
 }
 function healthMetric(label, value, note) { const item = element("div", null, "health-metric"); item.append(element("span", label), element("strong", value)); if (note) item.append(element("small", note)); return item; }
@@ -173,16 +175,16 @@ function renderHealthRows() {
     const info = item.info || {}, session = sessionOf(item), state = healthState(item);
     const card = element("article", null, "health-card " + state), top = element("div", null, "health-card-top");
     const identity = element("div", null, "health-identity"), icon = element("span", "▣", "health-device-icon"); icon.setAttribute("aria-hidden", "true");
-    const title = element("div"); title.append(element("h2", [info.manufacturer, info.model].filter(Boolean).join(" ") || "Cihaz modeli ölçülmedi"), element("p", `${info.appVersion ? "v" + info.appVersion : "Sürüm ölçülmedi"} · ${info.androidVersion ? "Android " + info.androidVersion : "Android sürümü ölçülmedi"}`, "device-version")); identity.append(icon, title);
-    const freshness = element("div", null, "health-card-status"); freshness.append(element("span", healthStateName(item), "badge " + state), element("span", ageText(item), "device-version")); top.append(identity, freshness);
+    const title = element("div"); title.append(element("h2", [info.manufacturer, info.model].filter(Boolean).join(" ") || "Cihaz modeli ölçülmedi"), element("p", `${info.appVersion ? "v" + info.appVersion : "Sürüm ölçülmedi"} · ${info.androidVersion ? "Android " + info.androidVersion : "Android sürümü ölçülmedi"}`, "device-version"), element("p", item.account ? `Müşteri hesabı: ${item.account}` : "Müşteri hesabı: gönderilmedi (bu uygulama sürümü göndermiyor)", "health-owner" + (item.account ? "" : " unknown"))); identity.append(icon, title);
+    const recent = item.recent || {}, freshness = element("div", null, "health-card-status"); freshness.append(element("span", healthStateName(item), "badge " + state)); if (recent.problems > 0) freshness.append(element("span", "Son 24 saatte sorun", "badge problem")); freshness.append(element("span", ageText(item), "device-version")); top.append(identity, freshness);
     const content = element("div", null, "health-current"); content.append(element("span", session?.final === false ? "SON ÖLÇÜMDE OYNATMA" : "SON OYNATMA OTURUMU", "eyebrow"), element("strong", sessionName(session)), element("span", sessionState(session, healthError || !item.online || healthAge(item) > healthWindow(item)), "device-version"));
     const metrics = element("div", null, "health-card-metrics"); metrics.append(healthMetric("İlk görüntü", millis(session?.time_to_first_frame_ms)), healthMetric("Yeniden yükleme", countValue(session?.rebuffer_count), millis(session?.rebuffer_duration_ms)), healthMetric("Hata", countValue(failureCount(session))), healthMetric("Bağlantı", networkValue(info)));
-    const bottom = element("div", null, "health-card-bottom"), details = element("div"); details.append(element("p", textValue(item.diagnosis?.headline), "health-card-diagnosis"), element("p", `Cihaz kodu: ${textValue(item.deviceCode)}`, "health-device-code"));
+    const bottom = element("div", null, "health-card-bottom"), details = element("div"); details.append(element("p", `Şu an: ${textValue(item.diagnosis?.headline)}`, "health-card-diagnosis"), element("p", recentText(recent), "health-card-recent" + (recent.problems > 0 ? " problem" : "")), element("p", `Cihaz kodu: ${textValue(item.deviceCode)}`, "health-device-code"));
     const button = element("button", "Cihazı incele ↗", "secondary"); button.dataset.healthDevice = item.installationId; button.setAttribute("aria-label", `${info.model || "Cihaz"} oynatma ölçümlerini incele`); button.addEventListener("click", () => openHealthDevice(item.installationId)); bottom.append(details, button);
     card.append(top, content, metrics, bottom); $("health-list").append(card);
   }
   if (focusedId) [...$("health-list").querySelectorAll("[data-health-device]")].find(button => button.dataset.healthDevice === focusedId)?.focus({ preventScroll: true });
-  const filtered = $("health-query").value.trim() || $("health-filter").value === "problem";
+  const filtered = $("health-query").value.trim() || $("health-filter").value !== "all";
   $("health-empty").hidden = healthRows.length > 0 || healthError;
   $("health-empty-title").textContent = filtered ? "Bu filtreye uyan cihaz yok." : "Henüz cihaz ölçümü yok.";
   $("health-empty-description").textContent = filtered ? "Cihaz kodunu kontrol edin veya tüm cihazları gösterin. Eski ya da eksik ölçüm, sorun yok anlamına gelmez." : "Otomatik ölçümler için bu özelliği içeren yeni APK gereklidir. Cihaz ölçüm gönderdiğinde burada görünür.";
@@ -215,9 +217,12 @@ function renderHealthDetail(result) {
   const item = result.device, info = item.info || {}, session = sessionOf(item), diagnosis = item.diagnosis || {};
   $("health-detail-content").hidden = false; $("health-detail-title").textContent = [info.manufacturer, info.model].filter(Boolean).join(" ") || "Cihaz modeli ölçülmedi"; $("health-detail-code").textContent = `Destek cihaz kodu · ${textValue(item.deviceCode)}`;
   $("health-detail-freshness").textContent = healthStateName(item, healthDetailError); $("health-detail-freshness").className = "badge " + healthState(item, healthDetailError);
-  const assessment = $("health-assessment"); assessment.className = "health-assessment " + healthState(item, healthDetailError); assessment.replaceChildren(element("p", "ÖLÇÜMLERE DAYALI DEĞERLENDİRME", "eyebrow"), element("h3", textValue(diagnosis.headline)), element("p", healthState(item, healthDetailError) === "unknown" ? "Güncel oynatma durumunu doğrulamak için yeni ölçüm gerekir." : `Kanıt gücü: ${{ high: "yüksek", medium: "orta", low: "sınırlı" }[diagnosis.confidence] || "ölçülmedi"}. Olası nedenleri aşağıdaki belirtilerle birlikte değerlendirin.`, "muted"));
+  const assessment = $("health-assessment"); assessment.className = "health-assessment " + healthState(item, healthDetailError); assessment.replaceChildren(element("p", `ŞU AN · SON ÖLÇÜM ${stamp(item.lastSeenAt)}`, "eyebrow"), element("h3", textValue(diagnosis.headline)), element("p", healthState(item, healthDetailError) === "unknown" ? "Şu anki oynatma durumu bilinmiyor: cihaz şu an ölçüm göndermiyor ya da oynatmıyor. Geçmişte ölçülenler aşağıda ayrı yazılıdır." : "Bu bölüm yalnızca cihazın en son ölçümünü anlatır. Geçmişte ölçülen sorunlar aşağıda ayrı yazılıdır.", "muted"));
+  const nowLines = element("ul"); for (const line of diagnosis.evidence || []) nowLines.append(element("li", line)); for (const line of diagnosis.warnings || []) nowLines.append(element("li", line, "warning")); if (nowLines.children.length) assessment.append(nowLines);
+  if (diagnosis.last && healthState(item, healthDetailError) === "unknown") { const last = element("ul"); last.append(element("li", diagnosis.last.headline)); for (const line of diagnosis.last.evidence || []) last.append(element("li", line)); for (const line of diagnosis.last.warnings || []) last.append(element("li", line, "warning")); assessment.append(element("p", `SON ÖLÇÜMÜN GÖSTERDİĞİ (${stamp(item.sampledAt)}) · ŞU ANI GÖSTERMEZ`, "eyebrow"), last); }
+  renderPast(result);
   const meta = $("health-device-meta"); meta.replaceChildren();
-  for (const [label, value] of [["Sunucunun aldığı zaman", stamp(item.lastSeenAt)], ["Cihazın ölçüm zamanı", stamp(item.sampledAt)], ["Uygulama", info.appVersion ? `${info.appVersion}${info.versionCode ? ` (${info.versionCode})` : ""}` : "Ölçülmedi"], ["Android / API", `${textValue(info.androidVersion)} / ${countValue(info.apiLevel)}`], ["Bağlantı", networkValue(info)], ["Bellek", memoryValue(info)], ["Bellek baskısı", typeof info.lowMemory === "boolean" ? (info.lowMemory ? "Düşük bellek uyarısı" : "Düşük bellek uyarısı yok") : "Ölçülmedi"], ["Güç tasarrufu", typeof info.powerSave === "boolean" ? (info.powerSave ? "Açık" : "Kapalı") : "Ölçülmedi"], ["Ölçümlü ağ", typeof info.metered === "boolean" ? (info.metered ? "Evet" : "Hayır") : "Ölçülmedi"]]) addMeta(meta, label, value);
+  for (const [label, value] of [["Müşteri hesabı", result.account?.name ? `${result.account.name}${result.account.seenAt ? ` (son bildirim ${stamp(result.account.seenAt)})` : ""}` : "Gönderilmedi: bu uygulama sürümü hesap adını göndermiyor"], ["Sunucunun aldığı zaman", stamp(item.lastSeenAt)], ["Cihazın ölçüm zamanı", stamp(item.sampledAt)], ["Uygulama", info.appVersion ? `${info.appVersion}${info.versionCode ? ` (${info.versionCode})` : ""}` : "Ölçülmedi"], ["Android / API", `${textValue(info.androidVersion)} / ${countValue(info.apiLevel)}`], ["Bağlantı", networkValue(info)], ["Bellek", memoryValue(info)], ["Bellek baskısı", typeof info.lowMemory === "boolean" ? (info.lowMemory ? "Düşük bellek uyarısı" : "Düşük bellek uyarısı yok") : "Ölçülmedi"], ["Güç tasarrufu", typeof info.powerSave === "boolean" ? (info.powerSave ? "Açık" : "Kapalı") : "Ölçülmedi"], ["Ölçümlü ağ", typeof info.metered === "boolean" ? (info.metered ? "Evet" : "Hayır") : "Ölçülmedi"]]) addMeta(meta, label, value);
   const metrics = $("health-session-metrics"); metrics.replaceChildren();
   metrics.append(healthMetric(session?.final === false ? "Son ölçümde içerik" : "Son oturumda içerik", sessionName(session), sessionState(session)), healthMetric("Motor / yayın biçimi", `${engineNames[session?.final_engine] || textValue(session?.final_engine)} · ${transportNames[session?.transport] || textValue(session?.transport)}`, `Motor değişimi: ${countValue(session?.engine_switch_count)}`), healthMetric("İlk görüntü", millis(session?.time_to_first_frame_ms), `Hazır olma: ${millis(session?.time_to_ready_ms)}`), healthMetric("Yeniden yükleme", countValue(session?.rebuffer_count), `Toplam: ${millis(session?.rebuffer_duration_ms)}`), healthMetric("Mevcut tampon", millis(session?.current_buffer_ms)), healthMetric("Son görüntü karesi", session?.frames_known === true ? millis(session.last_frame_age_ms) + " önce" : "Ölçülmedi", session?.frames_known === true ? `Görüntülenen: ${countValue(session.rendered_frames)} · Atlanan: ${countValue(session.dropped_frames)}` : "Bu motorda kare ölçümü alınmamış"), healthMetric("Oturum süresi", millis(session?.session_duration_ms), `Mevcut durumda: ${millis(session?.state_duration_ms)}`), healthMetric("Oynatma hataları", countValue(failureCount(session)), session?.failure_codes || ""), healthMetric("Hata veren ses çözücü", textValue(session?.audio_failure_decoders), session?.audio_failure_codecs || ""));
   const evidence = $("health-evidence"), recommendations = $("health-recommendations"); evidence.replaceChildren(); recommendations.replaceChildren();
@@ -232,6 +237,7 @@ function renderHealthDetail(result) {
   if (measured(result.historyRetentionDays)) historyNote.append(document.createTextNode(` Ölçümler en fazla ${result.historyRetentionDays} gün saklanır; bu sürenin tamamı için kesintisiz geçmiş garantisi yoktur.`));
   $("health-timeline").append(historyNote);
   renderStartup(session); renderIncidents(result.incidents || []); renderInterventions(result.interventions || [], item.sessions || []);
+  renderHistory(result); renderFacts($("health-facts"), result.facts); renderReports(result.tickets || []);
   if (result.incidentsTruncated) $("health-incidents").append(element("p", "En son 30 sorun penceresi gösteriliyor.", "fine"));
   if (result.interventionsTruncated) $("health-interventions").append(element("p", "En son 10 değişiklik kaydı gösteriliyor.", "fine"));
 }
@@ -265,20 +271,20 @@ window.addEventListener("pagehide", () => { stopIntervention(); stopHealthPollin
 // Investigation views use measured evidence; they never infer a remote command or
 // a definitive provider fault from a correlation between customer devices.
 function selectHealthMode(mode) {
-  if (!["devices", "channels"].includes(mode)) return;
+  if (!["devices", "channels", "models"].includes(mode)) return;
   stopHealthPolling(); healthMode = mode;
-  $("health-devices-view").hidden = mode !== "devices"; $("health-channels-view").hidden = mode !== "channels";
+  $("health-devices-view").hidden = mode !== "devices"; $("health-channels-view").hidden = mode !== "channels"; $("health-models-view").hidden = mode !== "models";
   document.querySelectorAll("[data-health-mode]").forEach(button => { const active = button.dataset.healthMode === mode; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
   refreshHealth();
 }
 function selectHealthSection(section) {
-  if (!["overview", "incidents", "interventions"].includes(section)) return;
+  if (!healthSections.includes(section)) return;
   healthDetailSection = section;
-  for (const name of ["overview", "incidents", "interventions"]) $("health-section-" + name).hidden = name !== section;
+  for (const name of healthSections) $("health-section-" + name).hidden = name !== section;
   document.querySelectorAll("[data-health-section]").forEach(button => { const active = button.dataset.healthSection === section; button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active)); });
 }
 function stopIntervention() { interventionGeneration++; if (interventionRequest) { interventionRequest.abort(); $("intervention-message").textContent = "Kayıt yanıtı alınamadı. Aynı notla yeniden deneyebilirsiniz; kayıt tekrarlanmaz."; } interventionRequest = null; $("save-intervention").disabled = false; $("intervention-note").disabled = false; }
-function resetHealthExtensions() { stopIntervention(); pendingInterventions.clear(); channelRows = []; channelCursor = null; channelError = false; linkedIncidentId = null; $("channel-list").replaceChildren(); $("health-incidents").replaceChildren(); $("health-interventions").replaceChildren(); $("intervention-note").value = ""; $("intervention-message").textContent = ""; }
+function resetHealthExtensions() { stopIntervention(); pendingInterventions.clear(); channelRows = []; channelCursor = null; channelError = false; modelRows = []; modelError = false; linkedIncidentId = null; for (const id of ["channel-list", "model-list", "health-incidents", "health-interventions", "health-history", "health-channels-summary", "health-facts", "health-reports", "health-past"]) $(id).replaceChildren(); $("intervention-note").value = ""; $("intervention-message").textContent = ""; }
 const channelStates = { shared_problem: "Birden fazla cihazda sorun", mixed: "Cihazlar arasında farklı sonuç", no_problem_measured: "Ölçümlerde sorun sinyali yok", insufficient: "Karşılaştırma için yetersiz ölçüm" };
 function channelState(item) { if (channelError || !healthUpdatedAt || healthNow() - Date.parse(healthUpdatedAt) > HEALTH_STALE_MS) return "insufficient"; return Object.hasOwn(channelStates, item.status) ? item.status : "insufficient"; }
 async function refreshChannels(append = false, background = false) {
@@ -331,8 +337,10 @@ function renderIncidents(incidents) {
   if (linkedIncidentId && !incidents.some(item => item.incidentId === linkedIncidentId)) container.append(element("p", "Bağlı sorun penceresi bu listede yok; henüz ulaşmamış veya saklama sınırı nedeniyle kaldırılmış olabilir.", "fine"));
   for (const incident of incidents) {
     const detail = element("details", null, "incident-card"), summary = element("summary"), heading = element("div"); detail.dataset.incident = incident.incidentId; detail.open = expanded.has(incident.incidentId) || linkedIncidentId === incident.incidentId;
-    heading.append(element("strong", incidentNames[incident.trigger] || "Oynatma sorunu"), element("span", stamp(new Date(incident.triggeredAtMs).toISOString()), "device-version")); summary.append(heading, element("span", incident.complete ? "Pencere tamamlandı" : "Sonraki ölçümler bekleniyor", "badge " + (incident.complete ? "unknown" : "reviewing")));
-    const body = element("div", null, "incident-body"); body.append(element("p", "0 sn sorun anıdır. Negatif zamanlar öncesini, pozitif zamanlar sonrasını gösterir. Sayaçlar birikimlidir.", "fine"));
+    heading.append(element("strong", `${incident.label ? incident.label + " — " : ""}${incident.story?.title || incidentNames[incident.trigger] || "Oynatma sorunu"}`), element("span", `${stamp(new Date(incident.triggeredAtMs).toISOString())}${incident.transport ? " · " + (transportNames[incident.transport] || incident.transport) : ""}${incident.label ? "" : " · içerik adı bu oturum için saklı değil"}`, "device-version")); summary.append(heading, element("span", incident.complete ? "Pencere tamamlandı" : "Sonraki ölçümler bekleniyor", "badge " + (incident.complete ? "unknown" : "reviewing")));
+    const body = element("div", null, "incident-body"); if (incident.story?.lines?.length) body.append(textList("Ne oldu (ölçülen)", incident.story.lines));
+    if (incident.log) { const own = element("details"); own.append(element("summary", "Sorun anında uygulamanın kendi kaydı"), element("pre", incident.log)); body.append(own); } else body.append(element("p", "Sorun anındaki uygulama kaydı yok: bu uygulama sürümü sorun anıyla birlikte kayıt göndermiyor.", "fine"));
+    body.append(element("p", "Ham ölçüm noktaları: 0 sn sorun anıdır. Negatif zamanlar öncesini, pozitif zamanlar sonrasını gösterir. Sayaçlar birikimlidir.", "fine"));
     const wrap = element("div", null, "table-wrap"), table = element("table", null, "incident-table"), thead = element("thead"), head = element("tr");
     for (const label of ["Soruna göre", "Oynatıcı", "Tampon", "Son kare", "Yükleme sayısı", "Yükleme toplamı"]) head.append(element("th", label)); thead.append(head); table.append(thead);
     const rows = element("tbody");
@@ -359,8 +367,9 @@ function renderInterventions(interventions, sessions) {
   if (!interventions.length) { container.append(element("p", "Henüz bir değişiklik kaydedilmedi.", "investigation-empty")); return; }
   for (const action of interventions) {
     const comparison = action.comparison || {}, card = element("article", null, "intervention-card"), header = element("div", null, "health-detail-heading"), heading = element("div");
-    heading.append(element("h3", action.note), element("span", stamp(action.createdAt), "device-version"));
+    heading.append(element("h3", action.note), element("span", [stamp(action.createdAt), action.actor ? `kaydeden: ${action.actor}` : null, action.label ? `içerik: ${action.label}` : null].filter(Boolean).join(" · "), "device-version"));
     header.append(heading, element("span", comparison.status === "comparable" ? "Karşılaştırılabilir ölçüm" : comparison.status === "waiting" ? "Sonraki ölçümler bekleniyor" : "Yeterli karşılaştırma yok", "badge unknown")); card.append(header);
+    if (action.reading?.length) card.append(textList("Değişiklikten sonra ne ölçüldü", action.reading));
     const evidence = element("div", null, "comparison-evidence"); for (const line of comparison.evidence || []) evidence.append(element("p", line)); card.append(evidence);
     const grid = element("div", null, "comparison-windows");
     for (const [key, label] of [["before", "Önce · 2 dakika"], ["after", "Sonra · 2 dakika"]]) {
@@ -396,6 +405,91 @@ function renderTicketPlaybackEvidence(ticket) {
   if (metadata.content_key) item.append(element("p", `İçerik kimliği: ${metadata.content_key}`));
   if (ticket.installationId) { const button = element("button", metadata.playback_incident_id ? "Bu sorun anını incele ↗" : "Bağlı oynatmayı incele ↗", "quiet"); button.addEventListener("click", () => openHealthDevice(ticket.installationId, metadata.playback_incident_id || null)); item.append(button); }
   $("detail-meta").append(item);
+}
+// Garage view. Every line below is text the server built from a stored measurement; nothing is inferred in the browser.
+const levelNames = { severe: "Ciddi sorun", problem: "Sorun", minor: "Kısa aksama", none: "Sorun ölçülmedi" };
+const levelBadge = level => level === "severe" || level === "problem" ? "problem" : level === "none" ? "healthy" : "unknown";
+const spanValue = value => !measured(value) ? "Ölçülmedi" : value < 60_000 ? `${Math.round(value / 1000)} sn` : value < 3_600_000 ? `${Math.floor(value / 60_000)} dk ${Math.round(value % 60_000 / 1000)} sn` : `${Math.floor(value / 3_600_000)} sa ${Math.floor(value % 3_600_000 / 60_000)} dk`;
+const perHour = (count, ms) => measured(count) && measured(ms) && ms >= 600_000 ? (count * 3_600_000 / ms).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) : "Az veri";
+const clock = value => new Intl.DateTimeFormat("tr-TR", { dateStyle: "short", timeStyle: "medium" }).format(new Date(value));
+// A log line's time: this computer's zone when the log carried a zone, else exactly as the device wrote it.
+const logTime = (ms, written) => Number.isFinite(ms) ? clock(ms) : written || "Saat yok";
+function textList(title, lines, className = "") { const block = element("section", null, "reading-block " + className), list = element("ul"); block.append(element("h4", title)); for (const line of lines) list.append(element("li", line)); block.append(list); return block; }
+function plainTable(columns, rows) { const wrap = element("div", null, "table-wrap"), table = element("table", null, "incident-table plain-table"), head = element("tr"), body = element("tbody"); for (const label of columns) head.append(element("th", label)); const thead = element("thead"); thead.append(head); for (const cells of rows) { const row = element("tr", null, cells.className || ""); for (const cell of cells) row.append(element("td", cell)); body.append(row); } table.append(thead, body); wrap.append(table); return wrap; }
+function recentText(recent) { if (!recent?.sessions) return "Son 24 saat: oturum ölçümü yok."; if (!recent.problems) return `Son 24 saat: ${countValue(recent.sessions)} oturum, sorun ölçülmedi.`; return `Son 24 saat: ${countValue(recent.sessions)} oturumun ${countValue(recent.problems)} tanesinde sorun ölçüldü.${recent.last ? ` Son sorun: ${recent.last.label}, ${stamp(recent.last.startedAt)} — ${recent.last.title}.` : ""}`; }
+function renderPast(result) {
+  const box = $("health-past"), history = result.history || [], problems = history.filter(item => item.level === "problem" || item.level === "severe"); box.replaceChildren(element("p", "GEÇMİŞ · SON 30 GÜNDE SAKLANAN OTURUMLAR", "eyebrow"));
+  if (!history.length) { box.append(element("p", "Bu cihaz için saklı oturum özeti yok.")); return; }
+  box.append(element("h3", problems.length ? `${countValue(history.length)} oturumun ${countValue(problems.length)} tanesinde sorun ölçüldü` : `${countValue(history.length)} oturumda sorun ölçülmedi`));
+  for (const item of problems.slice(0, 3)) box.append(element("p", `${stamp(item.startedAt)} · ${item.label} · ${item.transport}: ${item.title}.`));
+  if (result.historyTruncated) box.append(element("p", "En yeni 120 oturum gösteriliyor."));
+  const button = element("button", "Geçmiş sorunları ve oturumları aç ↗", "quiet"); button.addEventListener("click", () => selectHealthSection("history")); box.append(button);
+}
+function renderHistory(result) {
+  const summary = $("health-channels-summary"), container = $("health-history"), expanded = new Set([...container.querySelectorAll("details[open]")].map(node => node.dataset.session)), history = result.history || [];
+  summary.replaceChildren(); container.replaceChildren(); $("health-history-count").textContent = `${countValue(history.length)} oturum${result.historyTruncated ? " (en yeni 120)" : ""}`;
+  if ((result.channels || []).length) summary.append(element("h3", "İçerik bazında özet (son 30 gün)"), plainTable(["İçerik", "Yayın biçimi", "Oturum", "İzleme", "Yeniden yükleme", "Saatte", "Sorunlu oturum", "Son izleme"], result.channels.map(item => Object.assign([item.label, transportNames[item.transport] || item.transport, countValue(item.sessions), spanValue(item.durationMs), countValue(item.rebuffers), perHour(item.rebuffers, item.durationMs), countValue(item.problems), stamp(item.lastStartedAt)], { className: item.problems ? "problem" : "" }))), element("p", "Saatte yeniden yükleme, 10 dakikadan az izlenen içerikte hesaplanmaz.", "fine"));
+  if (!history.length) { container.append(element("p", "Henüz oturum özeti yok. Cihaz oynatma ölçümü gönderdikçe her oturum burada bir satır olur.", "investigation-empty")); return; }
+  for (const item of history) {
+    const detail = element("details", null, "incident-card session-card " + levelBadge(item.level)), head = element("summary"), heading = element("div"), body = element("div", null, "incident-body");
+    detail.dataset.session = item.sessionId; detail.open = expanded.has(item.sessionId);
+    heading.append(element("strong", `${item.label} — ${item.title}`), element("span", `${stamp(item.startedAt)} · ${spanValue(item.durationMs)} · ${item.kind} · ${item.transport} · ${item.ending}`, "device-version")); head.append(heading, element("span", levelNames[item.level] || "Ölçülmedi", "badge " + levelBadge(item.level)));
+    if (item.measured?.length) body.append(textList("Ölçülen", item.measured)); else body.append(element("p", `Yeniden yükleme: ${countValue(item.rebuffers)} · oynatıcı hatası: ${countValue(item.failures)}. Ayrıntılı okuma yalnızca sorunlu oturumlar ve en yeni oturum için hazırlanır.`, "fine"));
+    if (item.meaning?.length) body.append(textList("Olası nedenler (kesin değil)", item.meaning, "cause"));
+    if (item.comparison?.length) body.append(textList("Aynı içerik, aynı saatler, diğer cihazlar", item.comparison));
+    if (item.needs?.length) body.append(textList("Nedeni kesinleştirmek için gereken", item.needs, "needs"));
+    body.append(element("p", `${item.account ? `Bu oturumda bildirilen müşteri hesabı: ${item.account} · ` : ""}Son ölçüm: ${stamp(item.lastMeasuredAt)} · Oturum: ${item.sessionId}`, "health-device-code")); detail.append(head, body); container.append(detail);
+  }
+}
+function renderFacts(container, facts) {
+  container.replaceChildren();
+  if (!facts) { container.append(element("p", "Cihaz bilgisi yok.", "investigation-empty")); return; }
+  container.append(element("p", facts.note, "fine"));
+  for (const section of facts.sections || []) { const block = element("section", null, "facts-section"), grid = element("div", null, "detail-meta health-meta"); block.append(element("h3", section.title)); for (const row of section.rows) { const missing = row.value === null || row.value === undefined, item = element("div", null, missing ? "unmeasured" : ""); item.append(element("span", row.label), document.createTextNode(missing ? "Ölçülmedi" : String(row.value))); if (missing && row.note) item.append(element("small", row.note)); grid.append(item); } block.append(grid); container.append(block); }
+  for (const [title, rows, columns] of [["Video çözücüler (cihazın bildirdiği)", facts.videoDecoders, ["Biçim", "Çözücü", "Tür", "Bildirilen sınır"]], ["Ses çözücüler (cihazın bildirdiği)", facts.audioDecoders, ["Biçim", "Çözücü", "Tür"]]]) {
+    const block = element("section", null, "facts-section"); block.append(element("h3", title));
+    if (!rows) block.append(element("p", "Ölçülmedi: bu cihazdaki uygulama sürümü çözücü listesini göndermiyor.", "investigation-empty")); else if (!rows.length) block.append(element("p", "Cihaz bu türde çözücü bildirmedi.", "investigation-empty")); else block.append(plainTable(columns, rows.map(item => columns.length === 4 ? [item.codec, item.name, item.kind, item.limit] : [item.codec, item.name, item.kind])), element("p", "Sınırlar cihazın kendi bildirdiği üst değerlerdir; ölçülmüş oynatma başarısı değildir.", "fine"));
+    container.append(block);
+  }
+  if (facts.missing?.length) container.append(textList("Bu cihaz için ölçülmeyenler", [facts.missing.join(" · ")], "needs"));
+}
+function renderReports(tickets) {
+  const container = $("health-reports"); container.replaceChildren(element("h3", "Bu cihazdan gelen raporlar ve istekler"));
+  if (!tickets.length) { container.append(element("p", "Bu cihazdan kayıt gelmemiş.", "investigation-empty")); return; }
+  for (const ticket of tickets) { const row = element("p", null, "comparison-evidence"), button = element("button", `${ticket.code} ↗`, "quiet"); button.addEventListener("click", () => openTicket(ticket.id).catch(() => {})); row.append(button, document.createTextNode(` ${stamp(ticket.created_at)} · ${types[ticket.type] || ticket.type} · ${statuses[ticket.status] || ticket.status} · ${ticket.message}`)); container.append(row); }
+}
+function renderTicketGarage(ticket) {
+  const facts = $("ticket-facts"), reading = $("ticket-reading"); $("ticket-garage").hidden = ticket.type !== "diagnostic"; facts.replaceChildren(); reading.replaceChildren();
+  if (ticket.type !== "diagnostic") return;
+  renderFacts(facts, ticket.facts); facts.append(element("p", ticket.factsSeenAt ? `Bellek ve bağlantı gibi değişen değerler cihazın en son ölçümüne aittir (${stamp(ticket.factsSeenAt)}); rapor anına ait değildir.` : "Bu cihazın saklı oynatma ölçümü yok: yalnızca raporla gelen bilgiler gösteriliyor.", "fine"));
+  const data = ticket.reading;
+  if (!data) { reading.append(element("p", "Bu kayıtta okunacak uygulama kaydı yok (eklenmemiş ya da 90 günlük saklama süresi dolmuş).", "investigation-empty")); return; }
+  reading.append(element("p", `Uygulamanın kendi kaydı: ${countValue(data.lines)} satır, ${logTime(data.firstAtMs, data.firstAt)} – ${logTime(data.lastAtMs, data.lastAt)}. Saatler bu bilgisayarın saat dilimindedir.`, "fine"));
+  reading.append(textList("Kayıttaki sorun olayları (toplam)", data.totals.length ? data.totals : ["Kayıtta görüntü sorunu ya da oynatıcı hatası satırı yok."]));
+  if (data.decoders.length) reading.append(textList("Kayıtta açılan çözücüler", data.decoders));
+  if (data.episodes.length) reading.append(textList(`Hangi içerikte ne oldu (yeniden eskiye${data.episodesTruncated ? ", son 60" : ""})`, data.episodes.map(item => `${logTime(item.lastAtMs, item.lastAt)} · ${item.text}`)));
+  const all = element("details"); all.append(element("summary", `Olay olay oku (${countValue(data.events.length)} satır, yeniden eskiye${data.eventsTruncated ? "; daha eskisi ham kayıtta" : ""})`), plainTable(["Saat", "Ne oldu"], data.events.map(item => Object.assign([logTime(item.atMs, item.at), item.text], { className: item.kind === "trouble" || item.kind === "error" ? "problem" : "" })))); reading.append(all);
+  reading.append(textList("Bu kayıttan okunamayanlar", ["Kayıt yalnızca uygulamanın yazdığı satırları içerir: ağ hızı, Wi-Fi sinyali, tampon seviyesi ve cihaz sıcaklığı kayıtta yoktur.", "Panel numarasının yanındaki içerik adı, yalnızca bu cihazın o saniyede başlamış bir ölçülü oturumu varsa yazılır; yoksa yalnızca numara görünür.", "Kayıt en çok 128 KiB'tır: daha eski satırlar uygulamada silinmiştir."], "needs"));
+}
+let modelRows = [], modelError = false;
+async function refreshModels(background = false) {
+  if (!csrf || activeView !== "playback" || healthMode !== "models" || document.hidden) return;
+  clearTimeout(healthTimer); if (healthRequest) healthRequest.abort();
+  const controller = new AbortController(), generation = ++healthGeneration, auth = authGeneration; healthRequest = controller;
+  let timedOut = false; const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 15_000);
+  if (!background) $("model-message").textContent = "Modeller karşılaştırılıyor…";
+  try {
+    const result = await api("/api/admin/playback/models", { signal: controller.signal });
+    if (generation !== healthGeneration || auth !== authGeneration || !csrf || healthMode !== "models" || document.hidden) return;
+    modelRows = result.items || []; modelError = false; healthUpdatedAt = result.serverTime; $("model-message").textContent = ""; renderModels();
+  } catch (error) { if ((error.name !== "AbortError" || timedOut) && generation === healthGeneration && auth === authGeneration && csrf) { modelError = true; $("model-message").textContent = `${timedOut ? "Karşılaştırma zamanında alınamadı." : error.status ? error.message : "Ölçüm sunucusuna ulaşılamadı."} Görünen sayılar önceki karşılaştırmaya aittir.`; renderModels(); } }
+  finally { clearTimeout(timeout); if (generation === healthGeneration) { healthRequest = null; scheduleHealthPolling(); } }
+}
+function renderModels() {
+  const thin = item => item.durationMs < 3_600_000 || item.devices < 2, rate = item => item.durationMs ? item.rebuffers / item.durationMs : 0;
+  const rows = [...modelRows].sort((a, b) => thin(a) - thin(b) || rate(b) - rate(a)); $("model-list").replaceChildren();
+  for (const item of rows) { const row = element("tr", null, thin(item) ? "thin" : ""); for (const cell of [[item.manufacturer, item.model].filter(Boolean).join(" ") || "Model ölçülmedi", countValue(item.devices), countValue(item.sessions), spanValue(item.durationMs), perHour(item.rebuffers, item.durationMs) + (thin(item) ? " (az veri)" : ""), `${countValue(item.problemSessions)} / ${countValue(item.sessions)}`, `${countValue(item.problemDevices)} / ${countValue(item.devices)}`, countValue(item.decoderSessions), item.soc || item.hardware || "Gönderilmedi"]) row.append(element("td", cell)); $("model-list").append(row); }
+  $("model-empty").hidden = rows.length > 0 || modelError; $("health-connection").classList.toggle("offline", modelError); $("health-connection").textContent = modelError ? "Bağlantı doğrulanamadı" : healthUpdatedAt ? `Son karşılaştırma ${new Date(healthUpdatedAt).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}` : "Ölçümler bekleniyor";
 }
 document.querySelectorAll("[data-health-mode]").forEach(button => button.addEventListener("click", () => selectHealthMode(button.dataset.healthMode)));
 document.querySelectorAll("[data-health-section]").forEach(button => button.addEventListener("click", () => selectHealthSection(button.dataset.healthSection)));

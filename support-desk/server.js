@@ -16,6 +16,8 @@ async function main() {
   await pool.query(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   const store = new PgStore(pool);
   await store.maintain();
+  // Starts before the port opens, so its "is the table empty" check cannot race a live upload; the fill itself runs beside the service.
+  store.backfillSessions().then(count => { if (count) console.log("[support] session history rebuilt:", count); }, error => console.error("[support] session history rebuild failed:", error.code || error.name));
   const maintenance = setInterval(() => store.maintain().catch(error => console.error("[support] retention failed:", error.code || error.name)), 3600000);
   maintenance.unref();
   const app = createApp({ store, origin, adminUser: process.env.SUPPORT_ADMIN_USER || "kululu", adminPasswordHash: process.env.SUPPORT_ADMIN_PASSWORD_HASH });

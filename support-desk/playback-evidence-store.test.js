@@ -74,7 +74,10 @@ test("PostgreSQL channel comparison, incident lifecycle, measured interventions 
     await pool.query(`DELETE FROM ${schema}.support_installations WHERE id=$1`, [d]);
     assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_incidents WHERE installation_id=$1", [d])).rows[0].n, 0);
     assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_interventions WHERE installation_id=$1", [d])).rows[0].n, 0);
+    // Intervention notes are kept for 30 days so that a change can still be read weeks later.
     await pool.query(`UPDATE ${schema}.support_playback_interventions SET created_at=now()-interval '8 days' WHERE installation_id=ANY($1::uuid[])`, [[a, b, c, d]]);
+    await store.maintain(); assert.ok((await pool.query("SELECT count(*)::int n FROM support_playback_interventions")).rows[0].n > 0);
+    await pool.query(`UPDATE ${schema}.support_playback_interventions SET created_at=now()-interval '31 days' WHERE installation_id=ANY($1::uuid[])`, [[a, b, c, d]]);
     await store.maintain(); assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_interventions")).rows[0].n, 0);
   } finally {
     await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end();
