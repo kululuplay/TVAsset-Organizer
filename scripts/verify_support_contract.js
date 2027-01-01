@@ -44,3 +44,18 @@ assert.ok(complete.incidents[0].points.some(point => point.offsetMs < 0));
 assert.ok(complete.incidents[0].points.some(point => point.offsetMs > 0));
 assert.deepEqual(mergeIncident(initial.incidents[0], complete.incidents[0], initial.sampledAtMs, complete.sampledAtMs), complete.incidents[0]);
 console.log(`PASS: ${incidentCases.length} Android-to-support incident windows and immutable completion`);
+// The garage-view format: account, Wi-Fi, heat, uptime, the device's own specifications and the incident's log lines.
+const { deviceFacts } = require("../support-desk/playback-report");
+const extrasCases = JSON.parse(fs.readFileSync(require("node:path").join(require("node:path").dirname(file), "support-extras-contract.json"), "utf8"));
+assert.equal(extrasCases.length, 2, "Android garage-view envelopes were not generated");
+for (const scenario of extrasCases) {
+  const payload = playbackPayload(scenario.payload);
+  assert.ok(payload, `Support server rejected Android garage-view payload: ${scenario.name}`);
+  for (const key of ["account", "wifiSignalDbm", "wifiLinkMbps", "wifiFrequencyMhz", "thermalStatus", "uptimeMinutes"]) assert.ok(key in payload.device, `${scenario.name}: device.${key}`);
+  assert.ok(payload.specs.videoDecoders.length > 0 && payload.specs.audioDecoders.length > 0, scenario.name);
+  assert.equal(typeof payload.incidents[0].log, "string");
+  // Every fact the app sends has a row on the device page, so nothing it reads is silently dropped.
+  const facts = deviceFacts(payload.device, payload.specs);
+  assert.deepEqual(facts.missing, [], `${scenario.name}: not shown: ${facts.missing.join(", ")}`);
+}
+console.log(`PASS: ${extrasCases.length} Android-to-support garage-view envelopes`);

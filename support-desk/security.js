@@ -40,6 +40,8 @@ function ticketPayload(input) {
     const value = input.metadata?.[key];
     if (typeof value === "string" && UUID.test(value)) metadata[key] = value.toLowerCase();
   }
+  // The line's user name, so a report can be found by customer. Never the password.
+  if (typeof input.metadata?.account === "string") { const account = input.metadata.account.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64); if (account) metadata.account = account; }
   if (typeof input.metadata?.content_key === "string" && /^[a-f0-9]{64}$/i.test(input.metadata.content_key)) metadata.content_key = input.metadata.content_key.toLowerCase();
   const logBytes = Buffer.from(redact(input.log));
   let start = Math.max(0, logBytes.length - 131072);

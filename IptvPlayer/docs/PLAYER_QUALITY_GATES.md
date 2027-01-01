@@ -33,7 +33,8 @@ memory with every result. Never include portal URLs, credentials or tokens.
 - stale callbacks cannot mutate a newer channel/item generation
 - every fallback route is bounded and visited at most once
 - source/auth failures never masquerade as decoder failures
-- URLs and credentials never enter telemetry or diagnostics
+- URLs, passwords and tokens never enter telemetry or diagnostics; the account's user name is sent to the support
+  desk only as the `account` field and is removed from every title, message and log
 - VOD completion and next-episode actions execute at most once
 - existing resume rows survive schema migrations
 - Cast load starts only after the local provider socket reports a completed stop

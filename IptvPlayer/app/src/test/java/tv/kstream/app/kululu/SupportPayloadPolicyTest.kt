@@ -134,6 +134,33 @@ class SupportPayloadPolicyTest {
         assertNull(SupportPayloadPolicy.cachedReceipt("corrupt", start))
     }
 
+    @Test fun theAccountNameIsSentAsItIsAndStaysRemovedEverywhereElse() {
+        assertEquals("alice", SupportPayloadPolicy.account("  alice\u0000\r\n\t "))
+        assertEquals("ali ce", SupportPayloadPolicy.account("ali\u202E ce"))
+        assertEquals("a".repeat(64), SupportPayloadPolicy.account("a".repeat(80)))
+        assertEquals("a".repeat(63), SupportPayloadPolicy.account("a".repeat(63) + "  b"))
+        listOf(null, "", " \t\n ", "\u0000").forEach { assertNull(SupportPayloadPolicy.account(it)) }
+        // A user name that is also the password is never sent
+        assertNull(SupportPayloadPolicy.account("same", "same"))
+        // The same after cleaning, trimming or cutting: the name that would be sent is the password
+        listOf(" same " to "same", "same\u0000" to "same", "same" to " same\t", "a".repeat(64) + "xyz" to "a".repeat(64), "a".repeat(64) to "a".repeat(70))
+            .forEach { (user, password) -> assertNull("$user / $password", SupportPayloadPolicy.account(user, password)) }
+        assertEquals("alice", SupportPayloadPolicy.account("alice", "s3cr3t"))
+
+        val secrets = listOf("alice", "s3cr3t")
+        val payload = SupportPayloadPolicy.prepare(
+            "diagnostic", "alice cannot play", "log of alice with s3cr3t", mapOf("account" to " alice ", "model" to "box of alice"), secrets,
+        )!!
+        assertEquals("alice", payload.metadata["account"])
+        listOf(payload.message, payload.log!!, payload.metadata.getValue("model").toString()).forEach {
+            assertFalse("Leaked in $it", it.contains("alice") || it.contains("s3cr3t"))
+        }
+        // No account, no key: the desk never gets an empty or a non-text value
+        listOf(emptyMap<String, Any?>(), mapOf("account" to " "), mapOf("account" to null), mapOf("account" to 7)).forEach { metadata ->
+            assertFalse(SupportPayloadPolicy.prepare("movie", "hello", null, metadata, secrets)!!.metadata.containsKey("account"))
+        }
+    }
+
     /** The old result carried German sentences; here it names a line of the text table, which must exist. */
     @Test fun everyFailureHasASentenceAndHttpKeepsItsStatus() {
         val english = SUPPORT_TEXT.getValue("en")

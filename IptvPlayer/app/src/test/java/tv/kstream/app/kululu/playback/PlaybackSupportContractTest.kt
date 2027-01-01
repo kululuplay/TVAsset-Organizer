@@ -28,7 +28,7 @@ class PlaybackSupportContractTest {
         .put("appVersion", "2.0.0").put("apiLevel", 28).put("versionCode", 200).put("networkType", "WIFI")
         .put("networkConnected", true).put("metered", false).put("availableMemoryMb", 512).put("totalMemoryMb", 1024)
         .put("lowMemory", false).put("powerSave", false)
-    // What the account of the device would be; neither may appear in anything that is sent
+    // What the account of the device would be; neither may appear in a title (the user name goes in device.account only)
     private val secrets = listOf("contract-line", "contract-code")
 
     private fun payload(rows: List<Map<String, Any>>, incident: Map<String, Any>? = null, at: Long = epoch) =

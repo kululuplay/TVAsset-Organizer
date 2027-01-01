@@ -117,6 +117,7 @@ internal object SupportPayloadPolicy {
         if (safeMessage.isEmpty() || safeMessage.length > maxMessage) return null
         val safeMetadata = linkedMapOf<String, Any>()
         textFields.forEach { (key, max) -> (metadata[key] as? String)?.let { safeMetadata[key] = sanitize(it, knownSecrets).take(max) } }
+        account(metadata["account"] as? String)?.let { safeMetadata["account"] = it }
         listOf("apiLevel", "versionCode").forEach { key ->
             val integral = when (val value = metadata[key]) { is Int -> value.toLong(); is Long -> value; else -> null }
             if (integral != null && integral in 1..Int.MAX_VALUE.toLong()) safeMetadata[key] = integral.toInt()
@@ -140,6 +141,18 @@ internal object SupportPayloadPolicy {
         knownSecrets.filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }
             .forEach { text = text.replace(it, "<redacted>", ignoreCase = true) }
         return clean(text)
+    }
+
+    /**
+     * The line's user name as the desk shows it next to a device, or null when there is none. It is the one value that
+     * must not pass through [sanitize], which removes it; the password is never sent. At most 64 characters, one line.
+     * A line whose user name is also its [password] gets no name at all: sending it would send the password. The two are
+     * compared as they would be sent, so a name that differs only by what is removed or cut here is left out as well.
+     */
+    fun account(user: String?, password: String? = null): String? {
+        fun shown(value: String) = clean(value).filter { char -> char != '\n' && char != '\t' }.trim().take(64).trim()
+        val name = user?.let(::shown)?.takeIf { it.isNotEmpty() } ?: return null
+        return name.takeIf { password == null || (user != password && name != password && name != shown(password)) }
     }
 
     /** One kind of line break, and no control or text-direction characters: they could fake what a line says. */
