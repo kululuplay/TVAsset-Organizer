@@ -60,7 +60,23 @@ class LogicTest {
         assertEquals("err_denied", playbackErrorKey(403, 2004, null))
         assertEquals("err_stream_missing", playbackErrorKey(404, 2004, null))
         assertEquals("err_stream_net", playbackErrorKey(null, 2001, null))
-        assertEquals("err_format", playbackErrorKey(null, 4003, null))
+        assertEquals("err_decoder", playbackErrorKey(null, 4003, null))
+    }
+
+    @Test fun everyPlayerErrorNumberSaysWhatItMeans() { // up to 2.0.7 all of 3xxx and 4xxx read "format not supported"
+        mapOf(
+            1000 to "err_play", 1002 to "err_behind", 1003 to "err_play",
+            2000 to "err_stream_net", 2001 to "err_stream_net", 2002 to "err_timeout", 2003 to "err_stream_missing",
+            2005 to "err_stream_missing", 2008 to "err_stream_net",
+            3001 to "err_damaged", 3002 to "err_damaged", 3003 to "err_container", 3004 to "err_container",
+            4001 to "err_decoder", 4002 to "err_decoder", 4003 to "err_decoder", 4004 to "err_too_heavy",
+            4005 to "err_format", 4006 to "err_decoder",
+            5001 to "err_audio", 5002 to "err_audio", 5004 to "err_audio", 6000 to "err_play", 7001 to "err_play",
+        ).forEach { (number, key) ->
+            assertEquals("$number", key, playbackErrorKey(null, number, null))
+            TRANSLATIONS.forEach { (lang, table) -> assertTrue("$lang $key", table.getValue(key).length > 10) }
+        }
+        assertEquals("err_no_internet", playbackErrorKey(null, 2001, java.io.IOException(UnknownHostException("x"))))
     }
 
     @Test fun theServersOwnCodeIsReadFromEveryAnswerShape() {
@@ -143,7 +159,7 @@ class LogicTest {
         assertEquals("err_disabled", playbackErrorKey(403, 2004, null, null, "Disabled"))
         assertEquals("err_connections", playbackErrorKey(403, 2004, null, "connection_limit", "Expired"))
         assertEquals("err_stream_missing", playbackErrorKey(404, 2004, null, null, "Expired"))
-        assertEquals("err_format", playbackErrorKey(null, 4003, null, null, "Expired"))
+        assertEquals("err_decoder", playbackErrorKey(null, 4003, null, null, "Expired"))
     }
 
     @Test fun theCodeStandsBehindTheText() {
