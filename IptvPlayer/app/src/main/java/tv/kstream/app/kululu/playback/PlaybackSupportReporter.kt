@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
@@ -26,6 +27,7 @@ import tv.kstream.app.BuildConfig
 import tv.kstream.app.Xtream
 import java.io.File
 import java.util.UUID
+import tv.kstream.app.kululu.AppLog
 import tv.kstream.app.kululu.SupportPayloadPolicy
 
 /**
@@ -62,6 +64,7 @@ object PlaybackSupportReporter {
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var lastCycleAt = -10_000L
     private val cadence = PlaybackSupportCadence()
+    private val extras = PlaybackSupportExtras()
     private var persisted: String? = null
 
     /** No account, no measurements: not a snapshot, not a queue file, not an upload. */
@@ -89,10 +92,13 @@ object PlaybackSupportReporter {
         if (!signedIn()) return
         try {
             val secrets = secrets()
-            val device = device(context, secrets)
+            val device = device(context, secrets, extras.enabled)
+            val specs = if (extras.specsWanted) DeviceSpecsReader.specs(context) else null
+            // What the player logged up to this moment travels with the incident
+            val log = if (extras.enabled && items.any { it.incident != null }) AppLog.recentText(INCIDENT_LOG_CHARS) else null
             val entries = items.map { item ->
                 val id = UUID.randomUUID().toString()
-                val body = envelope(id, item.sampledAt, device, item.rows, item.incident, secrets)
+                val body = envelope(id, item.sampledAt, device, item.rows, item.incident, secrets, specs, log)
                 PlaybackUploadQueue.Entry(id, body, item.sampledAt, item.boundary, item.incident != null)
             }
             mutex.withLock {
@@ -137,9 +143,11 @@ object PlaybackSupportReporter {
                         if (!foreground) break
                         val delivery = uploader.upload(context, entry.id, entry.body)
                         mutex.withLock {
-                            if (delivery.acknowledgedId != null) queue.acknowledge(entry.id, delivery.acknowledgedId)
-                            else {
-                                if (delivery.rejected) queue.reject(entry.id)
+                            if (delivery.acknowledgedId != null) {
+                                queue.acknowledge(entry.id, delivery.acknowledgedId)
+                                if (delivery.acknowledgedId == entry.id) extras.acknowledged(entry.body)
+                            } else {
+                                if (delivery.rejected) { queue.reject(entry.id); extras.rejected(entry.body) }
                                 queue.failed(System.currentTimeMillis())
                             }
                             persist()
@@ -198,7 +206,7 @@ object PlaybackSupportReporter {
     }
 
     @Suppress("DEPRECATION")
-    private fun device(context: Context, secrets: List<String>): JSONObject {
+    private fun device(context: Context, secrets: List<String>, newKeys: Boolean): JSONObject {
         val result = JSONObject()
         listOf(Triple("manufacturer", Build.MANUFACTURER, 64), Triple("model", Build.MODEL, 96),
             Triple("androidVersion", Build.VERSION.RELEASE, 32), Triple("appVersion", BuildConfig.VERSION_NAME, 32))
@@ -224,17 +232,34 @@ object PlaybackSupportReporter {
                 .put("totalMemoryMb", memory.totalMem / 1_048_576L).put("lowMemory", memory.lowMemory)
             result.put("powerSave", (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode)
         }
+        if (newKeys) runCatching {
+            // Signal, link speed and frequency need no location permission; the network's name is never read
+            val wifi = if (result.optString("networkType") != "WIFI") null else runCatching {
+                (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo
+            }.getOrNull()
+            val thermal = if (Build.VERSION.SDK_INT < 29) null else runCatching {
+                (context.getSystemService(Context.POWER_SERVICE) as PowerManager).currentThermalStatus
+            }.getOrNull()
+            PlaybackDeviceFacts.device(
+                Xtream.account?.let { SupportPayloadPolicy.account(it.user, it.pass) }, wifi?.rssi, wifi?.linkSpeed, wifi?.frequency, thermal, SystemClock.elapsedRealtime() / 60_000L,
+            ).forEach { (key, value) -> result.put(key, value) }
+        }
         return result
     }
 }
 
+/** An incident carries at most this much of the app's log. */
+internal const val INCIDENT_LOG_CHARS = 6_000
+
 /**
- * One snapshot in the wire format of the support desk (schema 1), at most 32 KiB: when the sessions do not fit, the
- * last ones are left out. Labels are reduced to titles here, so nothing else ever reaches the disk queue.
+ * One snapshot in the wire format of the support desk (schema 1), at most 32 KiB: when it does not fit, the incident's
+ * log is left out first, then [specs], then the last sessions. Labels are reduced to titles here and [incidentLog] to
+ * its newest whole lines without addresses or the account, so nothing else ever reaches the disk queue. [device] goes
+ * as it is: its "account" is the one place where the user name is sent.
  */
 internal fun envelope(
     sampleId: String, sampledAtMs: Long, device: JSONObject, rows: List<Map<String, Any>>,
-    incident: Map<String, Any>?, secrets: List<String>,
+    incident: Map<String, Any>?, secrets: List<String>, specs: JSONObject? = null, incidentLog: String? = null,
 ): String {
     val safe = rows.map { fields ->
         fields.toMutableMap().apply {
@@ -242,14 +267,57 @@ internal fun envelope(
         }
     }
     val payload = JSONObject().put("schema", 1).put("sampleId", sampleId).put("sampledAtMs", sampledAtMs).put("device", device)
-    incident?.let { payload.put("incidents", JSONArray().put(JSONObject(it))) }
+    specs?.let { payload.put("specs", it) }
+    val event = incident?.let { JSONObject(it) }
+    if (event != null) {
+        // Removing the account can make the text longer, so it is cut afterwards
+        incidentLog?.let { SupportPayloadPolicy.sanitize(it, secrets) }
+            ?.let { if (it.length <= INCIDENT_LOG_CHARS) it else it.takeLast(INCIDENT_LOG_CHARS).substringAfter('\n', "") }
+            ?.takeIf { it.isNotBlank() }?.let { event.put("log", it) }
+        payload.put("incidents", JSONArray().put(event))
+    }
     var included = safe
-    var body = payload.put("sessions", JSONArray(included.map(::JSONObject))).toString()
-    while (body.toByteArray(Charsets.UTF_8).size > 32 * 1024 && included.isNotEmpty()) {
+    fun render() = payload.put("sessions", JSONArray(included.map(::JSONObject))).toString()
+    fun tooLarge(text: String) = text.toByteArray(Charsets.UTF_8).size > 32 * 1024
+    var body = render()
+    if (tooLarge(body) && event?.remove("log") != null) body = render()
+    if (tooLarge(body) && payload.remove("specs") != null) body = render()
+    while (tooLarge(body) && included.isNotEmpty()) {
         included = included.dropLast(1)
-        body = payload.put("sessions", JSONArray(included.map(::JSONObject))).toString()
+        body = render()
     }
     return body
+}
+
+/**
+ * The keys only a newer desk knows: the account, Wi-Fi, thermal and uptime readings of "device", "specs" and an
+ * incident's "log". A desk that does not know them refuses the whole sample, so after one refused sample that carried
+ * any of them this process sends the old format only: that sample is lost, the measurements are not. "specs" travels
+ * until the desk has confirmed one sample that carried it; after that it would only bloat every 30-second sample.
+ */
+internal class PlaybackSupportExtras {
+    @Volatile var enabled = true
+        private set
+    @Volatile private var specsConfirmed = false
+    val specsWanted get() = enabled && !specsConfirmed
+
+    fun acknowledged(body: String) {
+        if (!specsConfirmed && json(body)?.has("specs") == true) specsConfirmed = true
+    }
+
+    fun rejected(body: String) {
+        if (!enabled) return
+        val sample = json(body) ?: return
+        val device = sample.optJSONObject("device")
+        if (sample.has("specs") || DEVICE_KEYS.any { device?.has(it) == true } ||
+            sample.optJSONArray("incidents")?.optJSONObject(0)?.has("log") == true) enabled = false
+    }
+
+    private fun json(body: String) = runCatching { JSONObject(body) }.getOrNull()
+
+    private companion object {
+        val DEVICE_KEYS = listOf("account", "wifiSignalDbm", "wifiLinkMbps", "wifiFrequencyMhz", "thermalStatus", "uptimeMinutes")
+    }
 }
 
 /**

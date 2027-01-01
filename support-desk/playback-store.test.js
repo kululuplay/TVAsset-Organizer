@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { Pool } = require("pg");
 const { PgStore } = require("./store");
-const { RETENTION_MS } = require("./playback");
+const { RETENTION_MS, HISTORY_MS } = require("./playback");
 
 test("PostgreSQL playback retries, ordering, rings, freshness, isolation and retention", { skip: !process.env.SUPPORT_TEST_DATABASE_URL }, async () => {
   const url = new URL(process.env.SUPPORT_TEST_DATABASE_URL);
@@ -85,7 +85,15 @@ test("PostgreSQL playback retries, ordering, rings, freshness, isolation and ret
     await store.maintain();
     assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_samples")).rows[0].n, 0);
     assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_receipts")).rows[0].n, 0);
+    // Detailed rows go after 7 days; the device card and its session summaries stay for 30 days.
+    assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_devices")).rows[0].n, 3);
+    assert.ok((await pool.query("SELECT count(*)::int n FROM support_playback_sessions")).rows[0].n > 0);
+    const aged = new Date(now - HISTORY_MS - 1000);
+    await pool.query(`UPDATE ${schema}.support_playback_devices SET last_seen_at=$1 WHERE installation_id=ANY($2::uuid[])`, [aged, fixtures]);
+    await pool.query(`UPDATE ${schema}.support_playback_sessions SET received_at=$1 WHERE installation_id=ANY($2::uuid[])`, [aged, fixtures]);
+    await store.maintain();
     assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_devices")).rows[0].n, 0);
+    assert.equal((await pool.query("SELECT count(*)::int n FROM support_playback_sessions")).rows[0].n, 0);
     assert.ok(await store.detail(ticket.id));
     // Receipts are rings instead of a fleet-wide 503: the newest survive per device and fleet-wide, and a
     // retry whose receipt was pruned is still acknowledged from its retained timeline row.

@@ -16,6 +16,8 @@ async function main() {
   await pool.query(fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8"));
   const store = new PgStore(pool);
   await store.maintain();
+  // Runs beside the service and only until it has finished once (marked on the table); live uploads may write meanwhile.
+  store.backfillSessions().then(count => { if (count) console.log("[support] session history rebuilt:", count); }, error => console.error("[support] session history rebuild failed:", error.code || error.name));
   const maintenance = setInterval(() => store.maintain().catch(error => console.error("[support] retention failed:", error.code || error.name)), 3600000);
   maintenance.unref();
   const app = createApp({ store, origin, adminUser: process.env.SUPPORT_ADMIN_USER || "kululu", adminPasswordHash: process.env.SUPPORT_ADMIN_PASSWORD_HASH });

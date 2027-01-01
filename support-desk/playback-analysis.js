@@ -8,7 +8,9 @@ const integer = value => Number.isSafeInteger(value) && value >= 0;
 const closed = (object, keys) => object && typeof object === "object" && !Array.isArray(object) && Object.keys(object).every(key => keys.includes(key));
 
 function incidentPayload(input, sampledAtMs) {
-  if (!closed(input, ["incidentId", "sessionId", "contentKey", "trigger", "triggeredAtMs", "complete", "truncated", "points"])) return null;
+  if (!closed(input, ["incidentId", "sessionId", "contentKey", "trigger", "triggeredAtMs", "complete", "truncated", "points", "log"])) return null;
+  // The newest lines of the app's own log at the problem moment: what the player did, in its own words.
+  if (input.log !== undefined && (typeof input.log !== "string" || input.log.length > 6000)) return null;
   if (typeof input.incidentId !== "string" || !UUID.test(input.incidentId) || typeof input.sessionId !== "string" || !UUID.test(input.sessionId)) return null;
   if (!triggers.has(input.trigger) || !integer(input.triggeredAtMs) || input.triggeredAtMs > sampledAtMs + 300000 || input.triggeredAtMs < sampledAtMs - 7 * 86400000 || typeof input.complete !== "boolean") return null;
   if (input.truncated !== undefined && typeof input.truncated !== "boolean") return null;
@@ -24,7 +26,7 @@ function incidentPayload(input, sampledAtMs) {
     if (point.sessionDurationMs < elapsed || point.stateDurationMs > point.sessionDurationMs + 1000 || point.rebufferDurationMs > point.sessionDurationMs + 1000) return null;
     offset = point.offsetMs; elapsed = point.sessionDurationMs;
   }
-  return { ...input, incidentId: input.incidentId.toLowerCase(), sessionId: input.sessionId.toLowerCase(), ...(input.contentKey ? { contentKey: input.contentKey.toLowerCase() } : {}), points: input.points.map(point => ({ ...point })) };
+  return { ...input, incidentId: input.incidentId.toLowerCase(), sessionId: input.sessionId.toLowerCase(), ...(input.contentKey ? { contentKey: input.contentKey.toLowerCase() } : {}), ...(input.log === undefined ? {} : { log: redact(input.log) }), points: input.points.map(point => ({ ...point })) };
 }
 
 // Incident identity is immutable. Clients may advance a two-second sample bucket;
@@ -49,7 +51,7 @@ function mergeIncident(previous, incoming, previousSampledAtMs, sampledAtMs) {
     for (let i = 0; i < 28; i++) chosen.add(Math.round(i * (merged.length - 1) / 27));
     merged = [...chosen].sort((a, b) => a - b).map(index => merged[index]);
   }
-  return { ...incoming, points: merged, ...(thinned || previous.truncated || incoming.truncated ? { truncated: true } : {}) };
+  return { ...incoming, points: merged, ...(incoming.log === undefined && previous.log !== undefined ? { log: previous.log } : {}), ...(thinned || previous.truncated || incoming.truncated ? { truncated: true } : {}) };
 }
 
 function interventionPayload(input) {

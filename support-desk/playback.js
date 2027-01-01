@@ -1,8 +1,13 @@
 "use strict";
 const { UUID, redact } = require("./security");
 const { incidentPayload } = require("./playback-analysis");
+const { failureNames, signs, levelOf, sessionTitle } = require("./playback-report");
 
+// Every 30-second measurement and every problem window is kept for seven days. The small per-device card,
+// the one-row-per-session summaries and the operator's intervention notes are kept for thirty days, so a
+// problem from last week and the result of a change can still be read.
 const RETENTION_MS = 7 * 86400000;
+const HISTORY_MS = 30 * 86400000;
 const FRESH_MS = 120000;
 // The client refreshes an idle card only every five minutes, so a snapshot without an unfinished session
 // stays fresh for six minutes; active playback keeps reporting every 30 seconds and the two-minute window.
@@ -35,9 +40,16 @@ const numbers = sets("started_at_epoch_ms ended_at_epoch_ms session_duration_ms 
 const sourceTimings = new Set(["source_open_ms", "time_to_first_byte_ms", "first_byte_to_first_frame_ms"]);
 const sessionKeys = new Set(["schema", "session_id", "capability_fingerprint", "final", "frames_known", "content_label", "content_key", "failure_http_statuses", "video_width", "video_height", "frame_rate", ...sourceTimings, ...Object.keys(enums), ...Object.keys(lists), ...numbers]);
 const deviceStrings = { manufacturer: 64, model: 96, androidVersion: 32, appVersion: 32 };
-const deviceNumbers = { apiLevel: 1000, versionCode: 2147483647, availableMemoryMb: 1048576, totalMemoryMb: 1048576 };
+const deviceNumbers = { apiLevel: 1000, versionCode: 2147483647, availableMemoryMb: 1048576, totalMemoryMb: 1048576, wifiLinkMbps: 100000, wifiFrequencyMhz: 100000, thermalStatus: 6, uptimeMinutes: 10000000 };
 const deviceBooleans = ["networkConnected", "metered", "lowMemory", "powerSave"];
-const deviceKeys = new Set([...Object.keys(deviceStrings), ...Object.keys(deviceNumbers), ...deviceBooleans, "networkType"]);
+// account is the signed-in line's user name: the owner asked for it so a device can be found by customer. The password is never accepted.
+const deviceKeys = new Set([...Object.keys(deviceStrings), ...Object.keys(deviceNumbers), ...deviceBooleans, "networkType", "account", "wifiSignalDbm"]);
+// Static facts the app read from the device itself. Nothing here is derived from the model name.
+const specStrings = { brand: 64, device: 64, product: 64, board: 64, hardware: 64, socManufacturer: 64, socModel: 64, osBuild: 128, abis: 128, display: 64, displayModes: 512, hdr: 128, audioPassthrough: 128 };
+const specNumbers = { cpuCores: [1, 1024], memoryClassMb: [0, 1048576], storageTotalMb: [0, 1073741824], storageFreeMb: [0, 1073741824], densityDpi: [0, 10000], audioMaxChannels: [0, 64] };
+const specBooleans = ["lowRamDevice", "television"];
+const specDecoders = { videoDecoders: { max: 24, codecs: sets("H264 H265 AV1 VP9 MPEG2"), keys: new Set(["codec", "name", "hardware", "maxWidth", "maxHeight", "maxFps1080"]) }, audioDecoders: { max: 16, codecs: sets("AC3 E_AC3 AAC MPEG_AUDIO DTS OTHER"), keys: new Set(["codec", "name", "hardware"]) } };
+const specKeys = new Set([...Object.keys(specStrings), ...Object.keys(specNumbers), ...specBooleans, ...Object.keys(specDecoders)]);
 const object = value => value && typeof value === "object" && !Array.isArray(value);
 const integer = (value, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= 0 && value <= max;
 const closed = (value, keys) => object(value) && Object.keys(value).every(key => keys.has(key));
@@ -48,8 +60,29 @@ function safeLabel(value, max) {
     .replace(/\b(?:username|user|password|pass)\s*[:=]\s*[^\s,;]+/gi, "[gizlendi]")
     .replace(/[\r\n\t]+/g, " ").trim().slice(0, max);
 }
+const plain = value => value.replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+function specsPayload(input) {
+  if (!closed(input, specKeys)) return null;
+  const specs = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (specStrings[key]) { if (typeof value !== "string" || value.length > specStrings[key]) return null; if (plain(value)) specs[key] = plain(value); }
+    else if (specNumbers[key]) { if (!Number.isSafeInteger(value) || value < specNumbers[key][0] || value > specNumbers[key][1]) return null; specs[key] = value; }
+    else if (specBooleans.includes(key)) { if (typeof value !== "boolean") return null; specs[key] = value; }
+    else {
+      const rule = specDecoders[key], video = key === "videoDecoders";
+      if (!Array.isArray(value) || value.length > rule.max) return null;
+      specs[key] = [];
+      for (const item of value) {
+        if (!closed(item, rule.keys) || !rule.codecs.has(item.codec) || typeof item.name !== "string" || item.name.length > 96 || !plain(item.name) || typeof item.hardware !== "boolean") return null;
+        if (video && (![item.maxWidth, item.maxHeight].every(size => integer(size, 16384) && size >= 1) || (item.maxFps1080 !== undefined && (!integer(item.maxFps1080, 1000) || item.maxFps1080 < 1)))) return null;
+        specs[key].push({ ...item, name: plain(item.name) });
+      }
+    }
+  }
+  return specs;
+}
 function playbackPayload(input, now = Date.now()) {
-  if (!closed(input, new Set(["schema", "sampleId", "sampledAtMs", "device", "sessions", "incidents"])) || input.schema !== 1 || typeof input.sampleId !== "string" || !UUID.test(input.sampleId)) return null;
+  if (!closed(input, new Set(["schema", "sampleId", "sampledAtMs", "device", "sessions", "incidents", "specs"])) || input.schema !== 1 || typeof input.sampleId !== "string" || !UUID.test(input.sampleId)) return null;
   if (Buffer.byteLength(JSON.stringify(input)) > MAX_BYTES || !integer(input.sampledAtMs) || input.sampledAtMs < now - RETENTION_MS || input.sampledAtMs > now + 300000) return null;
   if (!closed(input.device, deviceKeys) || !Array.isArray(input.sessions) || input.sessions.length > 16) return null;
   const device = {};
@@ -58,7 +91,11 @@ function playbackPayload(input, now = Date.now()) {
     else if (key in deviceNumbers) { if (!integer(value, deviceNumbers[key])) return null; device[key] = value; }
     else if (deviceBooleans.includes(key)) { if (typeof value !== "boolean") return null; device[key] = value; }
     else if (key === "networkType") { if (!sets("WIFI ETHERNET CELLULAR OTHER NONE UNKNOWN").has(value)) return null; device[key] = value; }
+    else if (key === "account") { if (typeof value !== "string" || value.length > 64 || !plain(value)) return null; device[key] = plain(value); }
+    else if (key === "wifiSignalDbm") { if (!Number.isSafeInteger(value) || value < -127 || value > 0) return null; device[key] = value; }
   }
+  let specs;
+  if (input.specs !== undefined && !(specs = specsPayload(input.specs))) return null;
   const ids = new Set(); const sessions = [];
   for (const session of input.sessions) {
     if (!closed(session, sessionKeys) || session.schema !== 1 || typeof session.session_id !== "string" || !UUID.test(session.session_id) || ids.has(session.session_id.toLowerCase())) return null;
@@ -87,36 +124,48 @@ function playbackPayload(input, now = Date.now()) {
     incidents = input.incidents.map(value => incidentPayload(value, input.sampledAtMs));
     if (incidents.some(value => !value)) return null;
   }
-  return { schema: 1, sampleId: input.sampleId.toLowerCase(), sampledAtMs: input.sampledAtMs, device, sessions, ...(incidents === undefined ? {} : { incidents }) };
+  return { schema: 1, sampleId: input.sampleId.toLowerCase(), sampledAtMs: input.sampledAtMs, device, sessions, ...(incidents === undefined ? {} : { incidents }), ...(specs === undefined ? {} : { specs }) };
 }
 
+// What the newest measurement says about playback right now. A device warning (low memory) is reported beside
+// the playback reading and never counted as a playback problem: a stick can warn about memory and play cleanly.
 function diagnose(info, sessions, fresh = true) {
-  const evidence = []; const recommendations = []; let confidence = "low";
-  const add = (proof, advice, certainty = "medium") => { evidence.push(proof); if (advice && !recommendations.includes(advice)) recommendations.push(advice); if (certainty === "high" || confidence === "low") confidence = certainty; };
+  const evidence = []; const recommendations = []; const warnings = []; let confidence = "low", headline = null;
+  const add = (title, proof, advice, certainty = "medium") => { headline ||= title; evidence.push(proof); if (advice && !recommendations.includes(advice)) recommendations.push(advice); if (certainty === "high" || confidence === "low") confidence = certainty; };
   const current = [...sessions].sort((a, b) => (b.started_at_epoch_ms || 0) - (a.started_at_epoch_ms || 0))[0];
-  if (!fresh) return { status: "unknown", headline: "Güncel ölçüm yok", confidence: "low", evidence: ["Son ölçüm eski veya cihaz saati sunucuyla uyumsuz. Şu anki oynatma durumu bilinmiyor."], recommendations: ["Cihazın uygulamayı açmasını ve bağlantı kurmasını bekleyin; cihaz tarih/saatini kontrol edin."] };
-  if (info.networkConnected === false) add("Cihaz ağ bağlantısı olmadığını bildiriyor.", "Cihazın ağ bağlantısını ve modem erişimini kontrol edin.", "high");
-  if (info.lowMemory === true) add(`Cihaz düşük bellek bildiriyor${info.availableMemoryMb === undefined ? "." : ` (${info.availableMemoryMb} MB kullanılabilir).`}`, "Arka plandaki uygulamaları kapatın ve bellek ölçümünü tekrar karşılaştırın.", "high");
+  if (!fresh) return { status: "unknown", headline: "Güncel ölçüm yok", confidence: "low", evidence: ["Son ölçüm eski veya cihaz saati sunucuyla uyumsuz. Şu anki oynatma durumu bilinmiyor."], recommendations: ["Cihazın uygulamayı açmasını ve bağlantı kurmasını bekleyin; cihaz tarih/saatini kontrol edin."], warnings };
+  if (info.lowMemory === true) warnings.push(`Cihaz düşük bellek uyarısı veriyor${info.availableMemoryMb === undefined ? "" : ` (${info.availableMemoryMb} MB boş)`}. Bu bir cihaz durumu uyarısıdır; tek başına oynatma sorunu ölçüldüğü anlamına gelmez.`);
+  if (Number.isSafeInteger(info.thermalStatus) && info.thermalStatus >= 3) warnings.push(`Cihaz ısınma bildiriyor (düzey ${info.thermalStatus}/6). Isınan cihaz işlemciyi yavaşlatabilir.`);
+  if (Number.isSafeInteger(info.wifiSignalDbm) && info.wifiSignalDbm < -75) warnings.push(`Wi-Fi sinyali zayıf (${info.wifiSignalDbm} dBm).`);
+  if (info.networkConnected === false) add("Cihazda ağ bağlantısı yok", "Cihaz ağ bağlantısı olmadığını bildiriyor.", "Cihazın ağ bağlantısını ve modem erişimini kontrol edin.", "high");
   if (current) {
     const seconds = ms => Math.round(ms / 1000);
-    if (current.state === "STARTING" && current.state_duration_ms >= 15000) add(`İçerik ${seconds(current.state_duration_ms)} saniyedir açılış aşamasında; ilk görüntü henüz doğrulanmadı.`, "Aynı içeriğin başka cihazdaki açılışını ve kaynak yanıtını karşılaştırın.");
-    if (current.state === "BUFFERING" && current.state_duration_ms >= 5000) add(`Oynatma ${seconds(current.state_duration_ms)} saniyedir veri bekliyor.`, "Aynı kanalı aynı anda başka cihazda karşılaştırın; cihaz ağı ve yayın kaynağını ayrı ayrı kontrol edin.", "high");
-    if (current.state === "PLAYING" && current.frames_known && current.content_kind !== "RADIO" && current.last_frame_age_ms >= 8000) add(`Oynatıcı çalışıyor bildirirken ${seconds(current.last_frame_age_ms)} saniyedir yeni video karesi gözlenmedi.`, "Video çözücü/çıkış yolunu ve tampon seviyesini inceleyin; bu ölçüm tek başına panel arızasını kanıtlamaz.");
-    if (current.frames_known && current.rendered_frames >= 100 && current.dropped_frames / (current.rendered_frames + current.dropped_frames) >= .1) add(`${current.dropped_frames} video karesi düşürüldü (${current.rendered_frames} görüntülenen kare).`, "Cihaz çözücüsünü, yayın çözünürlüğünü ve kaynak/bellek baskısını karşılaştırın.");
+    if (current.state === "STARTING" && current.state_duration_ms >= 15000) add(`İçerik ${seconds(current.state_duration_ms)} saniyedir açılamıyor`, `İçerik ${seconds(current.state_duration_ms)} saniyedir açılış aşamasında; ilk görüntü henüz doğrulanmadı.`, "Aynı içeriğin başka cihazdaki açılışını ve kaynak yanıtını karşılaştırın.");
+    if (current.state === "BUFFERING" && current.state_duration_ms >= 5000) add(`Yayın ${seconds(current.state_duration_ms)} saniyedir yükleniyor`, `Oynatma ${seconds(current.state_duration_ms)} saniyedir veri bekliyor${Number.isSafeInteger(current.current_buffer_ms) ? ` (tampon ${(current.current_buffer_ms / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn)` : ""}.`, "Aynı kanalı aynı anda başka cihazda karşılaştırın; cihaz ağı ve yayın kaynağını ayrı ayrı kontrol edin.", "high");
+    if (current.state === "PLAYING" && current.frames_known && current.content_kind !== "RADIO" && current.last_frame_age_ms >= 8000) add(`Görüntü ${seconds(current.last_frame_age_ms)} saniyedir yenilenmiyor`, `Oynatıcı çalışıyor bildirirken ${seconds(current.last_frame_age_ms)} saniyedir yeni video karesi gözlenmedi${Number.isSafeInteger(current.current_buffer_ms) ? `; tamponda ${(current.current_buffer_ms / 1000).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sn veri var` : ""}.`, "Video çözücü/çıkış yolunu ve tampon seviyesini inceleyin; bu ölçüm tek başına panel arızasını kanıtlamaz.");
+    if (current.frames_known && current.rendered_frames >= 100 && current.dropped_frames / (current.rendered_frames + current.dropped_frames) >= .1) add("Görüntü kareleri atlanıyor", `${current.dropped_frames} video karesi düşürüldü (${current.rendered_frames} görüntülenen kare).`, "Cihaz çözücüsünü, yayın çözünürlüğünü ve kaynak/bellek baskısını karşılaştırın.");
     const codes = (current.failure_codes || "").split(",").filter(Boolean);
     if (["FAILED", "STARTING", "BUFFERING"].includes(current.state) && codes.length) {
       const relevant = [...new Set(codes)].slice(-8); const http = [...new Set((current.failure_http_statuses || "").split(",").filter(Boolean))];
-      add(`Oynatıcı hata kodları: ${relevant.join(", ")}${http.length ? `; HTTP ${http.join(", ")}` : ""}.`, "Hata anını zaman çizelgesiyle karşılaştırın; ağ, yetki ve kaynak hataları birbirinden ayrılmalıdır.", "high");
+      add(`Oynatıcı hata verdi: ${failureNames[codes.at(-1)] || codes.at(-1)}`, `Oynatıcı hata kodları: ${relevant.join(", ")}${http.length ? `; HTTP ${http.join(", ")}` : ""}.`, "Hata anını zaman çizelgesiyle karşılaştırın; ağ, yetki ve kaynak hataları birbirinden ayrılmalıdır.", "high");
       if (codes.some(code => /DECODER|VIDEO_OUTPUT|AUDIO_SINK|AUDIO_STALL/.test(code))) recommendations.push("Çözücü/ses-görüntü çıkışı hatası var; cihaz ve oynatıcı uyumluluğunu kontrol edin.");
       if (codes.some(code => /DNS|CONNECTION|NETWORK|TIMEOUT|TLS/.test(code))) recommendations.push("İstemci ile yayın sunucusu arasındaki bağlantıyı inceleyin; Wi-Fi veya panel kesin neden olarak henüz belirlenemez.");
       if (http.length) recommendations.push("Yayın sunucusunun HTTP yanıtını, hesap yetkisini ve eşzamanlı bağlantı sınırını kontrol edin.");
-    } else if (current.state === "FAILED") add("Oynatıcı başarısız durumunda; ayrıntılı hata kodu yok.", "Kullanıcıdan yeniden denemesini isteyin ve yeni hata ölçümünü inceleyin.");
+    } else if (current.state === "FAILED") add("Oynatma hata ile durdu", "Oynatıcı başarısız durumunda; ayrıntılı hata kodu yok.", "Kullanıcıdan yeniden denemesini isteyin ve yeni hata ölçümünü inceleyin.");
+    // A session can look fine at the instant of a measurement and still stall every few seconds. "Now" is read from
+    // what changed since the previous measurement (about 30 seconds); the session's older counters are history.
+    const recent = current.recent;
+    if (!current.final && recent && recent.ms >= 10000 && (recent.rebuffers >= 2 || recent.failures >= 1)) add(`Son ${seconds(recent.ms)} saniyede ${[recent.rebuffers ? `${recent.rebuffers} kez durup yeniden yüklendi` : null, recent.failures ? `${recent.failures} oynatıcı hatası oldu` : null].filter(Boolean).join(", ")}`, `Son iki ölçüm arasında (${seconds(recent.ms)} sn): ${recent.rebuffers} yeniden yükleme, ${recent.failures} oynatıcı hatası.`, "Oturum geçmişini ve sorun anlarını açın: ne ölçüldüğü ve olası nedenler orada yazılıdır.", "high");
   }
-  if (evidence.length) return { status: "problem", headline: "Oynatma sorunu ölçüldü", confidence, evidence, recommendations };
-  if (!current || current.final || ["PAUSED", "ENDED"].includes(current.state)) return { status: "unknown", headline: "Etkin oynatma yok", confidence: "high", evidence: ["Cihaz erişilebilir; devam eden bir oynatma doğrulanmıyor."], recommendations: [] };
-  if (current.state !== "PLAYING") return { status: "unknown", headline: "Oynatma bekleniyor", confidence: "low", evidence: ["Açılış veya kısa süreli tamponlama devam ediyor."], recommendations: [] };
-  if (current.content_kind !== "RADIO" && (!current.frames_known || current.last_frame_age_ms === undefined || !(current.rendered_frames > 0))) return { status: "unknown", headline: "Görüntü akıcılığı doğrulanamadı", confidence: "low", evidence: ["Oynatıcı çalışıyor bildiriyor; güncel video kare ölçümü bulunmuyor."], recommendations: [] };
-  return { status: "healthy", headline: "Son ölçümde sorun saptanmadı", confidence: "medium", evidence: ["Oynatıcı çalışıyor; mevcut ölçümlerde sorun eşiği aşılmadı."], recommendations: [] };
+  if (evidence.length) return { status: "problem", headline, confidence, evidence, recommendations, warnings };
+  // Earlier trouble in the running session is said as history and never turns "now" into a problem.
+  const earlier = current && !current.final && ["problem", "severe"].includes(levelOf(signs(current)));
+  if (earlier) evidence.push(`Süren oturumun tamamında: ${sessionTitle(current).toLocaleLowerCase("tr-TR")}. Bu sayaçlar oturumun başından beri birikir; son ölçüm aralığında sorun ölçülmedi.`);
+  const warned = (earlier ? "; bu oturumda daha önce sorun ölçüldü" : "") + (warnings.length ? "; cihaz uyarısı var" : "");
+  if (!current || current.final || ["PAUSED", "ENDED"].includes(current.state)) return { status: "unknown", headline: "Etkin oynatma yok" + warned, confidence: "high", evidence: ["Cihaz erişilebilir; devam eden bir oynatma doğrulanmıyor.", ...evidence], recommendations: [], warnings };
+  if (current.state !== "PLAYING") return { status: "unknown", headline: "Oynatma bekleniyor" + warned, confidence: "low", evidence: ["Açılış veya kısa süreli tamponlama devam ediyor.", ...evidence], recommendations: [], warnings };
+  if (current.content_kind !== "RADIO" && (!current.frames_known || current.last_frame_age_ms === undefined || !(current.rendered_frames > 0))) return { status: "unknown", headline: "Görüntü akıcılığı doğrulanamadı" + warned, confidence: "low", evidence: ["Oynatıcı çalışıyor bildiriyor; güncel video kare ölçümü bulunmuyor.", ...evidence], recommendations: [], warnings };
+  return { status: "healthy", headline: "Şu an oynatma sorunu ölçülmüyor" + warned, confidence: "medium", evidence: ["Oynatıcı çalışıyor; son ölçümde sorun eşiği aşılmadı.", ...evidence], recommendations: [], warnings };
 }
 
 function presentDevice(row, now = Date.now()) {
@@ -127,6 +176,11 @@ function presentDevice(row, now = Date.now()) {
   const sampleFresh = sampled <= now + freshMs && now - sampled <= freshMs;
   const currentSessions = sessions.filter(session => !session.sampledAt || Math.abs(now - Date.parse(session.sampledAt)) <= freshMs);
   const diagnosis = diagnose(info, currentSessions, online && sampleFresh);
+  // A reading that is no longer current still says what the newest measurement showed: as the past, never as "now".
+  if (!(online && sampleFresh)) {
+    const last = diagnose(info, sessions, true);
+    diagnosis.last = { headline: last.headline.replace(/^Şu an oynatma sorunu ölçülmüyor/, "Oynatma sorunu ölçülmedi"), evidence: last.evidence, warnings: last.warnings };
+  }
   return { installationId: row.installation_id, deviceCode: row.installation_id, lastSeenAt: new Date(lastSeen).toISOString(), sampledAt: new Date(sampled).toISOString(), info, sessions, online, freshWindowMs: freshMs, status: diagnosis.status, diagnosis };
 }
-module.exports = { RETENTION_MS, FRESH_MS, IDLE_FRESH_MS, MAX_BYTES, freshWindowMs, playbackPayload, diagnose, presentDevice };
+module.exports = { RETENTION_MS, HISTORY_MS, FRESH_MS, IDLE_FRESH_MS, MAX_BYTES, freshWindowMs, playbackPayload, diagnose, presentDevice };

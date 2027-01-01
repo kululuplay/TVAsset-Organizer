@@ -29,6 +29,26 @@ test("safe video format accepts only bounded enums and finite dimensions/rates",
   assert.equal(diagnose({}, [session({ ...fields, video_codec: "OTHER", video_decoder: "SOFTWARE" })]).status, "healthy");
   assert.equal(diagnose({}, [session({ ...fields, frames_known: false })]).status, "unknown");
 });
+test("the line's user name, Wi-Fi, heat and uptime are accepted as bounded device fields; a password never is", () => {
+  const device = { manufacturer: "Amazon", model: "AFTMA08C15", networkType: "WIFI", networkConnected: true, account: " mikail.g\u202e ", wifiSignalDbm: -67, wifiLinkMbps: 433, wifiFrequencyMhz: 5180, thermalStatus: 1, uptimeMinutes: 1440 };
+  assert.deepEqual(playbackPayload(payload({ device }), now).device, { ...device, account: "mikail.g" });
+  for (const bad of [{ account: "" }, { account: "\u0000\u202e" }, { account: "a".repeat(65) }, { account: 7 }, { password: "x" }, { pass: "x" }, { wifiSignalDbm: 1 }, { wifiSignalDbm: -128 }, { wifiSignalDbm: -67.5 }, { wifiSsid: "home" }, { wifiBssid: "aa:bb" }, { ipAddress: "10.0.0.2" }, { thermalStatus: 7 }, { uptimeMinutes: -1 }, { wifiFrequencyMhz: "5180" }]) assert.equal(playbackPayload(payload({ device: { ...device, ...bad } }), now), null, JSON.stringify(bad));
+});
+test("device specs are a closed list of facts the device reported about itself", () => {
+  const specs = { brand: "Amazon", device: "mantis", product: "mantis", board: "mantis", hardware: "mt8695", socManufacturer: "Mediatek", socModel: "MT8695", osBuild: "PS7646/3947", abis: "armeabi-v7a,armeabi", cpuCores: 4, memoryClassMb: 192, lowRamDevice: false, television: true,
+    storageTotalMb: 5300, storageFreeMb: 2100, display: "1920x1080@50", displayModes: "1920x1080@50,1920x1080@60,3840x2160@50", densityDpi: 320, hdr: "HDR10,HLG", audioPassthrough: "AC3,E_AC3", audioMaxChannels: 8,
+    videoDecoders: [{ codec: "H264", name: "OMX.MTK.VIDEO.DECODER.AVC", hardware: true, maxWidth: 4096, maxHeight: 2176, maxFps1080: 60 }, { codec: "H265", name: "c2.android.hevc.decoder", hardware: false, maxWidth: 4096, maxHeight: 4096 }],
+    audioDecoders: [{ codec: "E_AC3", name: "OMX.MTK.AUDIO.DECODER.DSPEAC3", hardware: true }] };
+  const body = payload({ specs }); assert.deepEqual(playbackPayload(body, now), body);
+  // An empty text is dropped instead of stored as a value; a sample without specs stays valid.
+  assert.deepEqual(playbackPayload(payload({ specs: { brand: " ", cpuCores: 4 } }), now).specs, { cpuCores: 4 });
+  assert.equal("specs" in playbackPayload(payload(), now), false);
+  for (const bad of [{ serial: "G0911" }, { macAddress: "aa" }, { installedApps: "x" }, { brand: "a".repeat(65) }, { cpuCores: 0 }, { cpuCores: 2.5 }, { television: "yes" }, { displayModes: "x".repeat(513) }, { audioMaxChannels: 65 },
+    { videoDecoders: "OMX" }, { videoDecoders: Array.from({ length: 25 }, () => specs.videoDecoders[0]) }, { videoDecoders: [{ ...specs.videoDecoders[0], codec: "video/avc" }] }, { videoDecoders: [{ ...specs.videoDecoders[0], path: "/vendor" }] },
+    { videoDecoders: [{ ...specs.videoDecoders[0], maxWidth: 0 }] }, { videoDecoders: [{ ...specs.videoDecoders[0], maxFps1080: 0 }] }, { videoDecoders: [{ ...specs.videoDecoders[0], name: "" }] }, { audioDecoders: [{ codec: "E_AC3", name: "x", hardware: 1 }] }, { audioDecoders: [{ codec: "E_AC3", name: "x", hardware: true, maxWidth: 1 }] }])
+    assert.equal(playbackPayload(payload({ specs: { ...specs, ...bad } }), now), null, JSON.stringify(bad).slice(0, 80));
+  for (const bad of [null, [], "AFTMA08C15"]) assert.equal(playbackPayload(payload({ specs: bad }), now), null);
+});
 test("playback rejects duplicates, too many sessions, unsafe numbers and stale/future clocks", () => {
   const sample = session();
   for (const body of [payload({ sessions: [sample, sample] }), payload({ sessions: Array.from({ length: 17 }, () => session()) }), payload({ sampledAtMs: now - RETENTION_MS - 1 }), payload({ sampledAtMs: now + 300001 }), payload({ sessions: [session({ session_duration_ms: -1 })] }), payload({ sessions: [session({ dropped_frames: Number.MAX_SAFE_INTEGER + 1 })] })]) assert.equal(playbackPayload(body, now), null);
@@ -53,6 +73,20 @@ test("typed HTTP, decoder and network failures give bounded evidence without ass
 });
 test("recovered playback is not permanently labelled broken by historical failure counters", () => {
   assert.equal(diagnose({}, [session({ failure_codes: "READ_TIMEOUT", rebuffer_count: 3, rebuffer_duration_ms: 20000 })]).status, "healthy");
+});
+test("\"now\" is read from the change since the previous measurement; earlier trouble in the same session is history", () => {
+  const long = { session_duration_ms: 600000, state_duration_ms: 20000, rendered_frames: 12000, rebuffer_count: 60, rebuffer_duration_ms: 90000 };
+  // Two stops in the last half minute: a problem now, named with its numbers.
+  const stalling = diagnose({}, [session({ ...long, recent: { ms: 30000, rebuffers: 2, failures: 0 } })]);
+  assert.deepEqual([stalling.status, stalling.headline], ["problem", "Son 30 saniyede 2 kez durup yeniden yüklendi"]);
+  assert.equal(diagnose({}, [session({ ...long, recent: { ms: 30000, rebuffers: 0, failures: 1 } })]).headline, "Son 30 saniyede 1 oynatıcı hatası oldu");
+  // Sixty stops earlier in this session, none since the previous measurement: healthy now, with the history said beside it.
+  const calmed = diagnose({}, [session({ ...long, recent: { ms: 30000, rebuffers: 0, failures: 0 } })]);
+  assert.deepEqual([calmed.status, calmed.headline], ["healthy", "Şu an oynatma sorunu ölçülmüyor; bu oturumda daha önce sorun ölçüldü"]);
+  assert.ok(calmed.evidence.some(line => line.startsWith("Süren oturumun tamamında: 60 kez durup yeniden yüklendi")));
+  // One stop between two measurements is a blip, and a first measurement has nothing to compare with.
+  assert.equal(diagnose({}, [session({ recent: { ms: 30000, rebuffers: 1, failures: 0 } })]).status, "healthy");
+  assert.equal(diagnose({}, [session({ rebuffer_count: 1, rebuffer_duration_ms: 900 })]).headline, "Şu an oynatma sorunu ölçülmüyor");
 });
 test("paused, ended, missing session and stale devices are unknown rather than healthy", () => {
   for (const rows of [[], [session({ state: "PAUSED" })], [session({ state: "ENDED", final: true })]]) assert.equal(diagnose({}, rows).status, "unknown");
@@ -84,13 +118,17 @@ test("an idle snapshot stays fresh for six minutes because the client refreshes 
   const active = presentDevice({ ...row, sessions: [session()] }, now);
   assert.equal(active.online, false); assert.equal(active.freshWindowMs, 120000); assert.equal(active.diagnosis.headline, "Güncel ölçüm yok");
 });
-test("low-memory evidence does not infer an unavailable numeric measurement", () => {
-  const d = diagnose({ lowMemory: true }, [session()]); assert.equal(d.status, "problem"); assert.doesNotMatch(d.evidence.join(" "), /0 MB/);
+test("low memory is a device warning beside the playback reading, never a playback problem by itself", () => {
+  const d = diagnose({ lowMemory: true }, [session()]); assert.equal(d.status, "healthy"); assert.equal(d.headline, "Şu an oynatma sorunu ölçülmüyor; cihaz uyarısı var");
+  assert.equal(d.warnings.length, 1); assert.match(d.warnings[0], /düşük bellek uyarısı/); assert.doesNotMatch(d.warnings.join(" "), /0 MB/);
+  assert.match(diagnose({ lowMemory: true, availableMemoryMb: 211 }, [session()]).warnings[0], /211 MB boş/);
+  const stalled = diagnose({ lowMemory: true }, [session({ last_frame_age_ms: 10100, current_buffer_ms: 0 })]);
+  assert.equal(stalled.status, "problem"); assert.equal(stalled.headline, "Görüntü 10 saniyedir yenilenmiyor"); assert.equal(stalled.warnings.length, 1);
 });
 
 async function fixture(t) {
   const id = crypto.randomUUID(); const secret = crypto.randomBytes(32).toString("base64url"); const writes = [];
-  const store = { authenticate: async (candidate, h) => candidate === id && h === hash(secret), playback: async (owner, sample) => { writes.push({ owner, sample }); return sample.sampleId; }, playbackList: async filter => ({ items: [], filter }), playbackDetail: async () => null, playbackChannels: async () => ({ items: [], nextCursor: null }), createIntervention: async (installation, marker) => ({ id: "1", ...marker, installationId: installation, comparison: { status: "waiting" } }) };
+  const store = { authenticate: async (candidate, h) => candidate === id && h === hash(secret), playback: async (owner, sample) => { writes.push({ owner, sample }); return sample.sampleId; }, playbackList: async filter => ({ items: [], filter }), playbackDetail: async () => null, playbackChannels: async () => ({ items: [], nextCursor: null }), playbackModels: async () => ({ items: [], windowDays: 7 }), createIntervention: async (installation, marker) => ({ id: "1", ...marker, installationId: installation, comparison: { status: "waiting" } }) };
   const app = createApp({ store, origin: "https://support.example", adminUser: "admin", adminPasswordHash: await passwordHash("test-password"), secureCookies: false, clock: () => now });
   const server = app.listen(0, "127.0.0.1"); await new Promise(resolve => server.once("listening", resolve));
   t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
@@ -101,6 +139,17 @@ async function fixture(t) {
   const login = await call("/api/admin/login", { username: "admin", password: "test-password" }, { Origin: "https://support.example" });
   return { call, writes, id, device: { Authorization: `Bearer ${id}.${secret}` }, admin: { Cookie: login.headers.get("set-cookie").split(";")[0], Origin: "https://support.example", "X-CSRF-Token": login.body.csrf } };
 }
+test("a reading that is no longer current still tells what the newest measurement showed, as the past", () => {
+  // The owner's example: the last measurement had no playback error, no reload, 211 MB free and a low-memory warning.
+  const row = { installation_id: "x", last_seen_at: new Date(now - 3600000), sampled_at_ms: now - 3600000, device: { model: "AFTSSS", lowMemory: true, availableMemoryMb: 211, networkConnected: true }, sessions: [session({ sampledAt: new Date(now - 3600000).toISOString() })] };
+  const stale = presentDevice(row, now).diagnosis;
+  assert.deepEqual([stale.status, stale.headline, stale.warnings], ["unknown", "Güncel ölçüm yok", []]);
+  assert.equal(stale.last.headline, "Oynatma sorunu ölçülmedi; cihaz uyarısı var");
+  assert.deepEqual(stale.last.evidence, ["Oynatıcı çalışıyor; son ölçümde sorun eşiği aşılmadı."]);
+  assert.match(stale.last.warnings[0], /^Cihaz düşük bellek uyarısı veriyor \(211 MB boş\)\. Bu bir cihaz durumu uyarısıdır/);
+  // A current reading carries no second copy of itself.
+  assert.equal("last" in presentDevice({ ...row, last_seen_at: new Date(now - 1000), sampled_at_ms: now - 1000, sessions: [session({ sampledAt: new Date(now - 1000).toISOString() })] }, now).diagnosis, false);
+});
 test("measurement upload authenticates ownership and acknowledges only persisted sample", async t => {
   const f = await fixture(t); const body = payload();
   assert.equal((await f.call("/api/v1/playback", body)).status, 401);
@@ -113,6 +162,10 @@ test("admin measurements require session and strict filters; device bearer canno
   for (const path of ["/api/admin/playback", `/api/admin/playback/${f.id}`]) assert.equal((await f.call(path, undefined, f.device)).status, 401);
   for (const filter of ["status=bad", "before=0", "q[]=foo", "status[]=problem"]) assert.equal((await f.call("/api/admin/playback?" + filter, undefined, f.admin)).status, 400);
   assert.equal((await f.call("/api/admin/playback?status=problem", undefined, f.admin)).status, 200);
+  assert.equal((await f.call("/api/admin/playback?status=recent", undefined, f.admin)).body.filter.status, "recent");
+  // The model comparison is an admin page like the rest; "models" is never read as a device id.
+  assert.equal((await f.call("/api/admin/playback/models", undefined, f.device)).status, 401);
+  assert.deepEqual((await f.call("/api/admin/playback/models", undefined, f.admin)).body, { items: [], windowDays: 7 });
   assert.equal((await f.call(`/api/admin/playback/${f.id}`, undefined, f.admin)).status, 404);
 });
 test("measurement payload cap and per-installation burst limits prevent unbounded writes", async t => {

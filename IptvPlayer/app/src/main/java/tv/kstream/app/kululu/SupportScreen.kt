@@ -357,7 +357,7 @@ private fun ReportDialog(title: String, label: String?, question: String, return
             when {
                 busy -> T(t("sup_sending"), 15, Ui.Text2, maxLines = 2, align = TextAlign.Center)
                 r != null -> T(supportText(r), 15, if (sent) Good else Ui.Rose, maxLines = 5, align = TextAlign.Center)
-                else -> T(question, 15, Ui.Text2, maxLines = 6, align = TextAlign.Center)
+                else -> T(question, 15, Ui.Text2, maxLines = 8, align = TextAlign.Center)
             }
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

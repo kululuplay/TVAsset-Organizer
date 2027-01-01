@@ -49,7 +49,7 @@ async function main() {
     const admin = { Origin: origin, Cookie: cookie.split(";")[0], "X-CSRF-Token": login.data.csrf };
     const detail = await call("/api/admin/tickets/" + report.data.id, null, admin); assert.equal(detail.status, 200); assert.doesNotMatch(detail.data.log, /\/user\/password\/|TESTSECRET/); assert.equal(detail.data.installationId, installationId);
     const sampledAtMs = Date.now();
-    const sample = { schema: 1, sampleId: crypto.randomUUID(), sampledAtMs, device: { model: "Deployment self-test", manufacturer: "Synthetic", appVersion: "test", networkType: "WIFI", networkConnected: true }, sessions: [{ schema: 1, session_id: crypto.randomUUID(), content_kind: "LIVE_TV", started_at_epoch_ms: sampledAtMs - 30000, initial_engine: "EXO_PLAYER", final_engine: "EXO_PLAYER", transport: "MPEG_TS", session_duration_ms: 30000, state: "BUFFERING", state_duration_ms: 10000, final: false, frames_known: true, rendered_frames: 100, dropped_frames: 0, last_frame_age_ms: 10000, video_codec: "H264", video_decoder: "HARDWARE", video_width: 1920, video_height: 1080, frame_rate: 29.97, content_label: "Deployment self-test — synthetic" }] };
+    const sample = { schema: 1, sampleId: crypto.randomUUID(), sampledAtMs, device: { model: "Deployment self-test", manufacturer: "Synthetic", appVersion: "test", networkType: "WIFI", networkConnected: true, account: "deployment-self-test", wifiSignalDbm: -60 }, specs: { cpuCores: 4, hardware: "synthetic" }, sessions: [{ schema: 1, session_id: crypto.randomUUID(), content_kind: "LIVE_TV", started_at_epoch_ms: sampledAtMs - 30000, initial_engine: "EXO_PLAYER", final_engine: "EXO_PLAYER", transport: "MPEG_TS", session_duration_ms: 30000, state: "BUFFERING", state_duration_ms: 10000, final: false, frames_known: true, rendered_frames: 100, dropped_frames: 0, last_frame_age_ms: 10000, video_codec: "H264", video_decoder: "HARDWARE", video_width: 1920, video_height: 1080, frame_rate: 29.97, content_label: "Deployment self-test — synthetic" }] };
     Object.assign(sample.sessions[0], { session_id: sessionId, content_key: contentKey, paused_duration_ms: 0, rebuffer_count: 1, rebuffer_duration_ms: 10000, source_open_ms: 100, time_to_first_byte_ms: 200, first_byte_to_first_frame_ms: 800, source_timing_scope: "INITIAL_ATTEMPT" });
     const point = { offsetMs: 0, state: "BUFFERING", stateDurationMs: 10000, sessionDurationMs: 30000, rebufferCount: 1, rebufferDurationMs: 10000, framesKnown: true, renderedFrames: 100, droppedFrames: 0, lastFrameAgeMs: 10000, currentBufferMs: 0 };
     sample.incidents = [{ incidentId, sessionId, contentKey, trigger: "BUFFERING", triggeredAtMs: sampledAtMs, complete: false, points: [point] }];
@@ -57,6 +57,10 @@ async function main() {
     assert.equal((await call("/api/v1/playback", sample, auth)).data.ackedSampleId, sample.sampleId);
     assert.equal((await call("/api/admin/playback/" + installationId, null, auth)).status, 401);
     const playback = await call("/api/admin/playback/" + installationId, null, admin); assert.equal(playback.status, 200); assert.equal(playback.data.device.deviceCode, installationId); assert.equal(playback.data.device.status, "problem"); assert.equal(playback.data.timeline.length, 1); assert.equal(playback.data.timeline[0].sessions[0].frame_rate, 29.97);
+    // Garage view: the account, the device's own facts and the session summary arrive with the same sample.
+    assert.equal(playback.data.account.name, "deployment-self-test"); assert.equal(playback.data.history.length, 1); assert.equal(playback.data.history[0].rebuffers, 1);
+    assert.ok(playback.data.facts.sections.some(section => section.rows.some(row => row.label === "İşlemci çekirdeği" && row.value === "4")));
+    assert.equal((await call("/api/admin/playback/models", null, admin)).status, 200);
     const problems = await call("/api/admin/playback?status=problem&q=" + installationId, null, admin); assert.equal(problems.status, 200); assert.equal(problems.data.items.length, 1);
     assert.equal(playback.data.incidents[0].incidentId, incidentId);
     assert.equal(playback.data.incidents[0].complete, false);
@@ -94,7 +98,7 @@ async function main() {
       await client.query("BEGIN");
       for (const fixtureId of [installationId, peerId]) {
         await client.query("DELETE FROM support_audit WHERE ticket_id IN (SELECT id FROM support_tickets WHERE installation_id=$1)", [fixtureId]);
-        for (const table of ["support_tickets", "support_playback_incidents", "support_playback_interventions", "support_playback_samples", "support_playback_receipts", "support_playback_devices"]) await client.query(`DELETE FROM ${table} WHERE installation_id=$1`, [fixtureId]);
+        for (const table of ["support_tickets", "support_playback_incidents", "support_playback_interventions", "support_playback_samples", "support_playback_receipts", "support_playback_sessions", "support_playback_devices"]) await client.query(`DELETE FROM ${table} WHERE installation_id=$1`, [fixtureId]);
         await client.query("DELETE FROM support_installations WHERE id=$1", [fixtureId]);
       }
       await client.query("COMMIT");
