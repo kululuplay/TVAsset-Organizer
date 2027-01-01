@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Kululu edition: Wi-Fi signal and link speed for the support desk's measurements; the network's name is never read -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- the "Continue watching" row on the Android TV home screen -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <!-- Kululu edition: the app updates itself from GitHub Releases (Update.kt) -->
@@ -20,6 +22,8 @@
     <!-- required only in the Google Play build (-Pplay), see app/build.gradle.kts -->
     <uses-feature android:name="android.software.leanback" android:required="${leanbackRequired}" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- ACCESS_WIFI_STATE must not hide the app from TVs that have a network cable only -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <!-- usesCleartextTraffic: most Xtream Codes servers are plain http. allowBackup off: prefs hold the account password. -->
     <application

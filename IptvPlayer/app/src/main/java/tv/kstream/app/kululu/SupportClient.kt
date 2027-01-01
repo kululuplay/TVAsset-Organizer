@@ -48,9 +48,11 @@ import kotlin.coroutines.resumeWithException
  * reports, playback problems and playback measurements. Same wire contract and same stored identity as the old Kululu
  * app (util/SupportClient there), so an updated installation is the same device to the desk.
  *
- * Each installation has its own random id and secret; no key is shared between devices. The account's user name and
- * password and every URL are removed before anything is sent. Redirects are off, so the bearer token cannot be led to
- * another host. All disk, crypto and network work runs on IO, and cancelling the caller cancels the HTTP call.
+ * Each installation has its own random id and secret; no key is shared between devices. The account's user name is
+ * sent as "account", so the desk can show whose device this is; the password and every URL are removed before anything
+ * is sent, and so is the user name wherever else it appears (messages, logs, titles). Redirects are off, so the bearer
+ * token cannot be led to another host. All disk, crypto and network work runs on IO, and cancelling the caller cancels
+ * the HTTP call.
  */
 object SupportClient {
     private const val BASE_URL = "https://212.95.41.130:8443"
@@ -102,7 +104,7 @@ object SupportClient {
             }
         }
 
-    /** What must never appear in a measurement: the account's user name and password. */
+    /** What is removed from the titles and log lines of a measurement: the account's user name and password. */
     fun playbackSecrets(): List<String> = knownSecrets()
 
     /** A report with the app's log. [message] at most 5000 characters; the log is cut to its newest 128 KiB. */
@@ -292,6 +294,7 @@ object SupportClient {
         "manufacturer" to Build.MANUFACTURER, "model" to Build.MODEL,
         "androidVersion" to Build.VERSION.RELEASE, "apiLevel" to Build.VERSION.SDK_INT,
         "appVersion" to BuildConfig.VERSION_NAME, "versionCode" to BuildConfig.VERSION_CODE,
+        "account" to runCatching { Store.account?.let { SupportPayloadPolicy.account(it.user, it.pass) } }.getOrNull(),
     )
 
     /** Empty before the store is ready (a crash at the very start); URL and path redaction do not depend on it. */
