@@ -227,7 +227,7 @@ function deviceFacts(info = {}, specs = null) {
   const sections = [
     { title: "Cihaz", rows: [
       row("Üretici / model", join(text(info.manufacturer), text(info.model))), row("Marka / ürün kodu", join(text(s.brand), text(s.product), text(s.device))),
-      row("İşlemci (SoC)", join(text(s.socManufacturer), text(s.socModel)), specs && !text(s.socModel) ? "Android 12 öncesi cihazlar işlemci adını bildirmez." : null),
+      row("İşlemci (SoC)", join(text(s.socManufacturer), text(s.socModel)), !specs || text(s.socModel) ? null : num(info.apiLevel) && info.apiLevel < 31 ? "Android 12 öncesi cihazlar işlemci adını bildirmez." : "Cihaz işlemci adını bildirmedi."),
       row("Donanım / kart", join(text(s.hardware), text(s.board))), row("İşlemci çekirdeği", num(s.cpuCores) ? `${s.cpuCores}` : null), row("İşlemci mimarisi", text(s.abis)),
       row("Android / API", join(text(info.androidVersion) ? `Android ${info.androidVersion}` : null, num(info.apiLevel) ? `API ${info.apiLevel}` : null)), row("Sistem yapısı", text(s.osBuild)),
       row("Uygulama", join(text(info.appVersion), num(info.versionCode) ? `(${info.versionCode})` : null)), row("TV cihazı", typeof s.television === "boolean" ? (s.television ? "Evet" : "Hayır") : null),
@@ -236,7 +236,7 @@ function deviceFacts(info = {}, specs = null) {
       row("RAM", num(info.totalMemoryMb) ? `${info.totalMemoryMb.toLocaleString("tr-TR")} MB toplam${num(info.availableMemoryMb) ? `, son ölçümde ${info.availableMemoryMb.toLocaleString("tr-TR")} MB boş` : ""}` : null),
       row("Bellek baskısı (son ölçüm)", typeof info.lowMemory === "boolean" ? (info.lowMemory ? "Düşük bellek uyarısı var" : "Uyarı yok") : null),
       row("Düşük bellekli cihaz sınıfı", typeof s.lowRamDevice === "boolean" ? (s.lowRamDevice ? "Evet" : "Hayır") : null), row("Uygulama başına bellek sınırı", num(s.memoryClassMb) ? `${s.memoryClassMb} MB` : null),
-      row("Depolama (uygulama alanı)", num(s.storageTotalMb) ? `${s.storageTotalMb.toLocaleString("tr-TR")} MB toplam${num(s.storageFreeMb) ? `, ${s.storageFreeMb.toLocaleString("tr-TR")} MB boş` : ""}` : null),
+      row("Depolama (uygulamanın bulunduğu veri bölümü)", num(s.storageTotalMb) ? `${s.storageTotalMb.toLocaleString("tr-TR")} MB toplam${num(s.storageFreeMb) ? `, ${s.storageFreeMb.toLocaleString("tr-TR")} MB boş` : ""}` : null),
     ] },
     { title: "Ekran ve ses çıkışı", rows: [
       row("Geçerli ekran modu", text(s.display)), row("Desteklenen ekran modları", text(s.displayModes)?.split(",").join(", ") || null),
@@ -248,7 +248,7 @@ function deviceFacts(info = {}, specs = null) {
       row("Bağlantı", info.networkConnected === false ? "Bağlantı yok" : text(info.networkType) ? ({ WIFI: "Wi-Fi", ETHERNET: "Kablolu (Ethernet)", CELLULAR: "Mobil", NONE: "Bağlantı yok", OTHER: "Diğer", UNKNOWN: null })[info.networkType] ?? null : null),
       row("Wi-Fi sinyali", typeof info.wifiSignalDbm === "number" ? `${info.wifiSignalDbm} dBm (${wifiQuality(info.wifiSignalDbm)})` : null, info.networkType === "ETHERNET" ? "Kablolu bağlantıda Wi-Fi ölçümü olmaz." : null),
       row("Wi-Fi bağlantı hızı / bant", join(num(info.wifiLinkMbps) ? `${info.wifiLinkMbps} Mbit/sn` : null, num(info.wifiFrequencyMhz) && info.wifiFrequencyMhz ? wifiBand(info.wifiFrequencyMhz) : null)),
-      row("Isınma", num(info.thermalStatus) ? thermalNames[info.thermalStatus] || `düzey ${info.thermalStatus}` : null, specs ? "Android 10 öncesi cihazlar ısınma düzeyini bildirmez." : null),
+      row("Isınma", num(info.thermalStatus) ? thermalNames[info.thermalStatus] || `düzey ${info.thermalStatus}` : null, !specs || num(info.thermalStatus) ? null : num(info.apiLevel) && info.apiLevel < 29 ? "Android 10 öncesi cihazlar ısınma düzeyini bildirmez." : "Cihaz ısınma düzeyini bildirmedi."),
       row("Cihazın açık kalma süresi", num(info.uptimeMinutes) ? span(info.uptimeMinutes * 60000) : null), row("Güç tasarrufu", typeof info.powerSave === "boolean" ? (info.powerSave ? "Açık" : "Kapalı") : null),
     ] },
   ];
@@ -256,7 +256,9 @@ function deviceFacts(info = {}, specs = null) {
   const video = decoders("videoDecoders").map(value => ({ codec: codecNames[value.codec] || value.codec, name: value.name, kind: value.hardware ? "donanım" : "yazılım", limit: `${value.maxWidth}×${value.maxHeight}${num(value.maxFps1080) ? `, 1080 satırda en çok ${value.maxFps1080} kare/sn` : ""}` }));
   const audio = decoders("audioDecoders").map(value => ({ codec: ({ AC3: "Dolby Digital (AC-3)", E_AC3: "Dolby Digital Plus (E-AC-3)", AAC: "AAC", MPEG_AUDIO: "MPEG ses", DTS: "DTS", OTHER: "diğer" })[value.codec] || value.codec, name: value.name, kind: value.hardware ? "donanım" : "yazılım" }));
   const missing = sections.flatMap(section => section.rows.filter(item => item.value === null).map(item => item.label));
-  if (!specs) missing.push("Video çözücü listesi", "Ses çözücü listesi");
+  // The app leaves a list out when it could not read it or found nothing it knows: both are "not measured", not "none".
+  if (!video.length) missing.push("Video çözücü listesi");
+  if (!audio.length) missing.push("Ses çözücü listesi");
   return { sections, videoDecoders: specs ? video : null, audioDecoders: specs ? audio : null, missing,
     note: specs ? "Bu değerleri uygulama cihazın kendisinden okudu." : "Bu cihazdaki uygulama sürümü yalnızca üretici, model, Android sürümü, bellek ve bağlantı türünü gönderiyor. İşlemci, ekran, çözücü ve Wi-Fi ölçümleri, bunları gönderen uygulama sürümüne güncellenince görünür. Model adından tahmin yapılmaz." };
 }

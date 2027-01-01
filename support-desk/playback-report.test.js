@@ -139,6 +139,14 @@ test("device facts show what the device reported and list what it did not", () =
   // The device did not name its processor: the row stays empty with the reason beside it.
   const soc = current.sections[0].rows.find(row => row.label === "İşlemci (SoC)");
   assert.deepEqual([soc.value, soc.note], [null, "Android 12 öncesi cihazlar işlemci adını bildirmez."]);
+  // The reason is given only where it is known: an Android 12 device that names no processor is not called old.
+  const silent = deviceFacts({ apiLevel: 34 }, { cpuCores: 4 });
+  const noted = label => silent.sections.flatMap(section => section.rows).find(row => row.label === label).note;
+  assert.deepEqual([noted("İşlemci (SoC)"), noted("Isınma")], ["Cihaz işlemci adını bildirmedi.", "Cihaz ısınma düzeyini bildirmedi."]);
+  assert.equal(current.sections.flatMap(section => section.rows).find(row => row.label === "Isınma").note, undefined);
+  // A list the app left out is not measured; it is never shown as "the device has none".
+  for (const label of ["Video çözücü listesi", "Ses çözücü listesi"]) assert.ok(silent.missing.includes(label), label);
+  assert.ok(silent.sections.some(section => section.rows.some(row => row.label === "Depolama (uygulamanın bulunduğu veri bölümü)")));
   assert.deepEqual(current.videoDecoders, [{ codec: "H.264", name: "OMX.MTK.VIDEO.DECODER.AVC", kind: "donanım", limit: "4096×2176, 1080 satırda en çok 60 kare/sn" }]);
   assert.deepEqual(current.audioDecoders, [{ codec: "Dolby Digital Plus (E-AC-3)", name: "OMX.MTK.AUDIO.DECODER.DSPEAC3", kind: "donanım" }]);
   assert.ok(!current.missing.includes("Video çözücü listesi"));

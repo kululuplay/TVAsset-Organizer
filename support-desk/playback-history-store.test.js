@@ -129,7 +129,7 @@ test("PostgreSQL customer account, device facts, session history, peers, ticket 
     assert.deepEqual((await store.list({ query: "mikail" })).items.length, 2);
     // A device that never reported an account has none, and a report from a device without measurements shows only what the report carried.
     const bare = await store.create(e, ticketPayload({ requestId: uuid(), type: "diagnostic", message: "Rapor", log: "", metadata: { manufacturer: "Xiaomi", model: "MIBOX4" } }));
-    await pool.query("DELETE FROM support_playback_devices WHERE installation_id=$1", [e]);
+    await pool.query(`DELETE FROM ${schema}.support_playback_devices WHERE installation_id=$1`, [e]);
     const unknown = await store.detail(bare.id);
     assert.deepEqual([unknown.account, unknown.factsSeenAt, unknown.reading, unknown.facts.videoDecoders], [null, null, null, null]);
     assert.equal(unknown.facts.sections[0].rows[0].value, "Xiaomi · MIBOX4");
@@ -153,10 +153,18 @@ test("PostgreSQL customer account, device facts, session history, peers, ticket 
 
     // 9. After an upgrade the summaries are rebuilt once from the 30-second rows that are still kept.
     const before = (await pool.query("SELECT session_id,level,payload->>'rebuffer_count' AS rebuffers,payload->>'final' AS final FROM support_playback_sessions ORDER BY session_id")).rows;
-    assert.equal(await store.backfillSessions(), 0);
-    await pool.query("DELETE FROM support_playback_sessions");
+    const summaries = async () => (await pool.query("SELECT session_id,level,payload->>'rebuffer_count' AS rebuffers,payload->>'final' AS final FROM support_playback_sessions ORDER BY session_id")).rows;
+    await pool.query(`DELETE FROM ${schema}.support_playback_sessions`);
     assert.ok(await store.backfillSessions() >= before.length);
-    assert.deepEqual((await pool.query("SELECT session_id,level,payload->>'rebuffer_count' AS rebuffers,payload->>'final' AS final FROM support_playback_sessions ORDER BY session_id")).rows, before);
+    assert.deepEqual(await summaries(), before);
+    // Finished once, it does not run again, whatever the table holds.
+    await pool.query(`DELETE FROM ${schema}.support_playback_sessions WHERE session_id=$1`, [before[0].session_id]);
+    assert.equal(await store.backfillSessions(), 0);
+    // An interrupted rebuild (no mark, some rows already written, also by live uploads) is completed at the next start.
+    await pool.query(`COMMENT ON TABLE ${schema}.support_playback_sessions IS NULL`);
+    assert.ok(await store.backfillSessions() >= before.length);
+    assert.deepEqual(await summaries(), before);
+    assert.equal(await store.backfillSessions(), 0);
 
     // 10. The per-device ring drops the oldest summaries first.
     const ringed = new PgStore(pool, { sessionsPerDevice: 2 }, { usageIntervalMs: 0 }), f = uuid(), kept = [uuid(), uuid(), uuid()];

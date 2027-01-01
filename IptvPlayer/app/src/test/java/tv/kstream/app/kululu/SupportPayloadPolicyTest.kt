@@ -142,6 +142,9 @@ class SupportPayloadPolicyTest {
         listOf(null, "", " \t\n ", "\u0000").forEach { assertNull(SupportPayloadPolicy.account(it)) }
         // A user name that is also the password is never sent
         assertNull(SupportPayloadPolicy.account("same", "same"))
+        // The same after cleaning, trimming or cutting: the name that would be sent is the password
+        listOf(" same " to "same", "same\u0000" to "same", "same" to " same\t", "a".repeat(64) + "xyz" to "a".repeat(64), "a".repeat(64) to "a".repeat(70))
+            .forEach { (user, password) -> assertNull("$user / $password", SupportPayloadPolicy.account(user, password)) }
         assertEquals("alice", SupportPayloadPolicy.account("alice", "s3cr3t"))
 
         val secrets = listOf("alice", "s3cr3t")

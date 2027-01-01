@@ -179,11 +179,13 @@ class PgStore {
   // Once, after an upgrade: rebuild the session summaries from the 30-second rows still kept, oldest first,
   // through the same rule the live ingest uses. Does nothing when the table already holds rows.
   async backfillSessions() {
-    if ((await this.pool.query("SELECT EXISTS (SELECT 1 FROM support_playback_sessions) AS filled")).rows[0].filled) return 0;
+    // The table's comment marks a finished rebuild. An interrupted one runs again at the next start: its writes never
+    // replace a newer or a finished row, so rows that live uploads wrote meanwhile stay as they are.
+    if ((await this.pool.query("SELECT obj_description('support_playback_sessions'::regclass) AS done")).rows[0].done) return 0;
     const seen = new Map(); let last = 0, count = 0;
     for (;;) {
       const { rows } = await this.pool.query("SELECT id,installation_id,sampled_at_ms,received_at,payload FROM support_playback_samples WHERE id > $1 ORDER BY id LIMIT 200", [last]);
-      if (!rows.length) return count;
+      if (!rows.length) { await this.pool.query("COMMENT ON TABLE support_playback_sessions IS 'rebuilt from the kept samples'"); return count; }
       for (const sample of rows) {
         const changed = (sample.payload.sessions || []).filter(row => { const key = sample.installation_id + row.session_id, old = seen.get(key); if (old && (old.final || (!row.final && row.session_duration_ms <= old.duration))) return false; seen.set(key, { final: row.final, duration: row.session_duration_ms }); return true; });
         if (changed.length) await this.recordSessions(this.pool, sample.installation_id, changed, sample.payload.device || {}, Number(sample.sampled_at_ms), new Date(sample.received_at).getTime());

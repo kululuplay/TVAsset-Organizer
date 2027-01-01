@@ -146,10 +146,14 @@ internal object SupportPayloadPolicy {
     /**
      * The line's user name as the desk shows it next to a device, or null when there is none. It is the one value that
      * must not pass through [sanitize], which removes it; the password is never sent. At most 64 characters, one line.
-     * A line whose user name is also its [password] gets no name at all: sending it would send the password.
+     * A line whose user name is also its [password] gets no name at all: sending it would send the password. The two are
+     * compared as they would be sent, so a name that differs only by what is removed or cut here is left out as well.
      */
-    fun account(user: String?, password: String? = null): String? =
-        user?.takeIf { it != password }?.let { clean(it).filter { char -> char != '\n' && char != '\t' }.trim().take(64).trim() }?.takeIf { it.isNotEmpty() }
+    fun account(user: String?, password: String? = null): String? {
+        fun shown(value: String) = clean(value).filter { char -> char != '\n' && char != '\t' }.trim().take(64).trim()
+        val name = user?.let(::shown)?.takeIf { it.isNotEmpty() } ?: return null
+        return name.takeIf { password == null || (user != password && name != password && name != shown(password)) }
+    }
 
     /** One kind of line break, and no control or text-direction characters: they could fake what a line says. */
     fun clean(value: String): String {

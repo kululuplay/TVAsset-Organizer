@@ -60,8 +60,12 @@ test("an incident may carry the app's own newest log lines: bounded, redacted an
   assert.doesNotMatch(first.log, /USER|PASSWORD/);
   for (const bad of [{ log: "x".repeat(6001) }, { log: 7 }, { log: ["line"] }, { logs: "x" }]) assert.equal(incidentPayload({ ...incident(), ...bad }, now), null);
   const later = incidentPayload({ incidentId: first.incidentId, sessionId: id, contentKey: key, trigger: "BUFFERING", triggeredAtMs: now, complete: true, points: [point(-1000), point(), point(1000)] }, now);
-  assert.equal(mergeIncident(first, now, later, now + 1000).log, first.log);
-  assert.equal("log" in mergeIncident(incidentPayload(incident(), now), now, { ...later, incidentId: crypto.randomUUID() }, now + 1000), false);
+  const merged = mergeIncident(first, later, now, now + 1000);
+  assert.deepEqual([merged.complete, merged.log], [true, first.log]);
+  // A later part with its own lines replaces them; an incident that never had any gets none.
+  assert.equal(mergeIncident(first, { ...later, log: "later lines" }, now, now + 1000).log, "later lines");
+  const plain = mergeIncident(incidentPayload(incident(), now), later, now, now + 1000);
+  assert.deepEqual([plain.complete, "log" in plain], [true, false]);
 });
 test("a ticket keeps the line's user name and nothing else about the account", () => {
   const ticket = { requestId: crypto.randomUUID(), type: "diagnostic", message: "Otomatik rapor", log: "", metadata: { model: "AFTMA08C15", account: "  mikail.g\u0007 ", password: "s3cr3t", pass: "s3cr3t", server: "http://host" } };
