@@ -48,6 +48,7 @@ private const val SUBTITLE = 17L
 private const val HEADER_STRIPPING = 3L
 private const val UNKNOWN_SIZE = -1L
 private const val VOID = 0xEC.toByte()
+private const val MAX_REFUSED = 64
 
 /**
  * File offsets of the subtitle track entries media3's MatroskaExtractor refuses (the same three checks it makes:
@@ -108,7 +109,8 @@ fun refusedSubtitleTracks(head: MkvHead, limit: Long = 4L shl 20): List<Long> {
         return true
     }
     walk(Long.MAX_VALUE, null, 0)
-    return found
+    // every read of the film is checked against this list: a file made to hold thousands of such tracks stays as it is (and fails as before)
+    return if (found.size > MAX_REFUSED) emptyList() else found
 }
 
 /** Writes the Void id over each of [voids] that lies in the [count] bytes read into [buffer] at [offset] from file position [at]. */

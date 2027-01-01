@@ -78,6 +78,12 @@ class MkvTracksTest {
         assertEquals(listOf(at[2], at[4], at[5]), refused(bytes))
     }
 
+    @Test fun aFileMadeOfSuchTracksIsLeftAsItIs() { // each read of the film is checked against the list: it must stay short
+        fun many(n: Int) = file(*Array(n) { track(it + 1, subtitle, "S_VOBSUB", compressed(0)) }).first
+        assertEquals(64, refused(many(64)).size)
+        assertEquals(emptyList<Long>(), refused(many(65)))
+    }
+
     @Test fun nothingIsReadBehindTheTrackList() {
         val (bytes, _) = file(track(1, video, "V_MPEG4/ISO/AVC"), track(2, subtitle, "S_VOBSUB", compressed(0)))
         val head = Head(bytes)
@@ -100,13 +106,14 @@ class MkvTracksTest {
 
     @Test fun theTrackIsBlankedInWhateverPieceIsRead() {
         val voids = longArrayOf(10, 19, 40)
-        fun read(at: Long, count: Int, offset: Int = 0) = ByteArray(offset + 10).also { voidTracks(it, offset, at, count, voids) }
+        fun film(size: Int) = ByteArray(size) { 7 } // any other byte of the film must come through as it was
+        fun read(at: Long, count: Int, offset: Int = 0) = film(offset + 10).also { voidTracks(it, offset, at, count, voids) }
         val void = 0xEC.toByte()
-        assertArrayEquals(byteArrayOf(void, 0, 0, 0, 0, 0, 0, 0, 0, void), read(10, 10)) // first and last byte of the piece
-        assertArrayEquals(ByteArray(10), read(0, 10)) // 10 is the byte after this piece
-        assertArrayEquals(ByteArray(10), read(20, 10))
-        assertArrayEquals(ByteArray(10), read(10, -1)) // the end of the file was reached: nothing was read
-        assertArrayEquals(ByteArray(10), read(10, 0))
-        assertArrayEquals(ByteArray(13).also { it[5] = void }, read(38, 10, offset = 3)) // written behind the buffer's offset
+        assertArrayEquals(byteArrayOf(void, 7, 7, 7, 7, 7, 7, 7, 7, void), read(10, 10)) // first and last byte of the piece
+        assertArrayEquals(film(10), read(0, 10)) // 10 is the byte after this piece
+        assertArrayEquals(film(10), read(20, 10))
+        assertArrayEquals(film(10), read(10, -1)) // the end of the file was reached: nothing was read
+        assertArrayEquals(film(10), read(10, 0))
+        assertArrayEquals(film(13).also { it[5] = void }, read(38, 10, offset = 3)) // written behind the buffer's offset
     }
 }
